@@ -12,17 +12,34 @@ exploit.
 ## Supported devices
 
 Animation speed and wallpaper zoom are available only on the exact
-device/build pairs with a verified offset table:
+device/build pairs with a verified RemoteCall offset table:
 
 | Device | iOS version | Build |
 | --- | --- | --- |
 | iPhone Duo (`iPhone19,4`) | 27.1 | `24A94425` |
+| iPhone Duo (`iPhone19,4`) | 27.1 | `24A94232` |
+| iPhone Duo (`iPhone19,4`) | 27.2.1 | `24B91034` |
 | iPhone 18 Pro (`iPhone19,2`) | 27.0.1 | `24A446` |
+| iPhone 18 Pro Max (`iPhone19,3`) | 27.0.1 | `24A446` |
 | iPhone 17 Pro (`iPhone18,1`) | 27.2.1 | `24B156` |
+| iPhone 17 Pro Max (`iPhone18,2`) | 27.2.1 | `24B156` |
+| iPhone 17 Pro (`iPhone18,1`) | 27.0.1 | `24A446` |
+| iPhone 17 Pro Max (`iPhone18,2`) | 27.0.1 | `24A446` |
+| iPhone 17 (`iPhone18,3`) | 27.2.1 | `24B156` |
+| iPhone 16e (`iPhone17,5`) | 27.0.1 | `24A446` |
 | iPhone 15 Pro Max (`iPhone16,2`) | 27.0.1 | `24A446` |
+| iPhone 15 Pro (`iPhone16,1`) | 27.0.1 | `24A446` |
+| iPhone 13 Pro (`iPhone14,2`) | 27.0.1 | `24A446` |
 
-On `iPhone16,2` / `24A446`, the `proc_task` and `thread_ro` task offsets are
-resolved from the live kernel at runtime.
+The kernel R/W target profile table also carries 34 exact device/build
+profiles from the Terminus PRs.  RemoteCall-only targets are listed above;
+the additional profiles are available for kernel R/W tools but do not have
+a verified RemoteCall offset table yet.
+
+On `iPhone16,1` / `iPhone16,2` and `iPhone14,2` / `24A446`, the legacy 39-bit
+VA layout is selected.  `iPhone16,1` and `iPhone16,2` resolve the
+`proc_task` and `thread_ro` task offsets from the live kernel at runtime;
+`iPhone14,2` uses its direct `proc_task` offset.
 
 ## Usage
 

@@ -217,6 +217,12 @@ typedef enum {
     KRWDuoRemoteCallTarget24A446,
     KRWDuoRemoteCallTarget24B156H18,
     KRWDuoRemoteCallTarget24A446H18Phone16,
+    KRWDuoRemoteCallTarget24A446H18Phone18,
+    KRWDuoRemoteCallTarget24B156H18_3,
+    KRWDuoRemoteCallTarget24A446H17Phone17_5,
+    KRWDuoRemoteCallTarget24A446ProMax,
+    KRWDuoRemoteCallTarget24B91034,
+    KRWDuoRemoteCallTarget24A446H18Phone14,
 } KRWDuoRemoteCallTarget;
 
 static inline int KRWDuoSystemValueEquals(const char *name,
@@ -238,17 +244,39 @@ static inline KRWDuoRemoteCallTarget KRWDuoRemoteCallCurrentTarget(void)
     static KRWDuoRemoteCallTarget target;
     dispatch_once(&once, ^{
         if (KRWDuoSystemValueEquals("hw.machine", "iPhone19,4") &&
-            KRWDuoSystemValueEquals("kern.osversion", "24A94425")) {
+            (KRWDuoSystemValueEquals("kern.osversion", "24A94425") ||
+             KRWDuoSystemValueEquals("kern.osversion", "24A94232"))) {
             target = KRWDuoRemoteCallTarget24A94425;
         } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone19,2") &&
                    KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
             target = KRWDuoRemoteCallTarget24A446;
-        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone18,1") &&
+        } else if ((KRWDuoSystemValueEquals("hw.machine", "iPhone18,1") ||
+                    KRWDuoSystemValueEquals("hw.machine", "iPhone18,2")) &&
                    KRWDuoSystemValueEquals("kern.osversion", "24B156")) {
             target = KRWDuoRemoteCallTarget24B156H18;
-        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone16,2") &&
+        } else if ((KRWDuoSystemValueEquals("hw.machine", "iPhone16,1") ||
+                    KRWDuoSystemValueEquals("hw.machine", "iPhone16,2")) &&
                    KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
             target = KRWDuoRemoteCallTarget24A446H18Phone16;
+        } else if ((KRWDuoSystemValueEquals("hw.machine", "iPhone18,1") ||
+                    KRWDuoSystemValueEquals("hw.machine", "iPhone18,2")) &&
+                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+            target = KRWDuoRemoteCallTarget24A446H18Phone18;
+        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone18,3") &&
+                   KRWDuoSystemValueEquals("kern.osversion", "24B156")) {
+            target = KRWDuoRemoteCallTarget24B156H18_3;
+        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone17,5") &&
+                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+            target = KRWDuoRemoteCallTarget24A446H17Phone17_5;
+        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone19,3") &&
+                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+            target = KRWDuoRemoteCallTarget24A446ProMax;
+        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone19,4") &&
+                   KRWDuoSystemValueEquals("kern.osversion", "24B91034")) {
+            target = KRWDuoRemoteCallTarget24B91034;
+        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone14,2") &&
+                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+            target = KRWDuoRemoteCallTarget24A446H18Phone14;
         } else {
             target = KRWDuoRemoteCallTargetUnsupported;
         }
@@ -365,6 +393,147 @@ KRWDuoRemoteCallOffsetsForCurrentTarget(void)
         if (TerminusResolvedThreadROTaskOffset) {
             offsets.thread_ro_task = TerminusResolvedThreadROTaskOffset;
         }
+        return &offsets;
+    }
+    if (target == KRWDuoRemoteCallTarget24A446H18Phone18) {
+        static dispatch_once_t once;
+        static KRWDuoRemoteCallOffsets offsets;
+        dispatch_once(&once, ^{
+            offsets = kKRWDuoRemoteCallOffsets24A94425;
+            /* iPhone18,1 and iPhone18,2 share the 24A446 kernelcache. */
+            offsets.allproc = UINT64_C(0xfffffe000b79c840);
+            offsets.pid_hash_descriptor = UINT64_C(0xfffffe000b853618);
+            offsets.platform_task_policy = UINT64_C(0xfffffe0007ea1600);
+            offsets.thread_control_port = 0x458;
+            offsets.thread_t_tro = 0x420;
+            offsets.thread_task_threads = 0x410;
+            offsets.thread_mutex_lck_mtx_data = 0x448;
+            offsets.thread_ctid = 0x4f8;
+            offsets.thread_ipc_active = 0x43b;
+            offsets.thread_ast = 0x43c;
+            offsets.thread_size = 0x5e0;
+            offsets.thread_zone_element_size = 0x7e0;
+            offsets.thread_mach_exc_os_reason = 0x3c0;
+            offsets.thread_mach_exc_type = 0x3c4;
+            offsets.thread_mach_exc_code = 0x3c8;
+            offsets.thread_mach_exc_subcode = 0x3d0;
+        });
+        return &offsets;
+    }
+    if (target == KRWDuoRemoteCallTarget24B156H18_3) {
+        static dispatch_once_t once;
+        static KRWDuoRemoteCallOffsets offsets;
+        dispatch_once(&once, ^{
+            offsets = kKRWDuoRemoteCallOffsets24A94425;
+            /* iPhone18,3 / 24B156. */
+            offsets.allproc = UINT64_C(0xfffffe000b868940);
+            offsets.pid_hash_descriptor = UINT64_C(0xfffffe000b91f7f8);
+            offsets.platform_task_policy = UINT64_C(0xfffffe0007ebd600);
+            offsets.task_shared_region_slide = 0x640;
+            offsets.thread_control_port = 0x458;
+            offsets.thread_t_tro = 0x420;
+            offsets.thread_task_threads = 0x410;
+            offsets.thread_mutex_lck_mtx_data = 0x448;
+            offsets.thread_ctid = 0x4f8;
+            offsets.thread_ipc_active = 0x43b;
+            offsets.thread_ast = 0x43c;
+            offsets.thread_size = 0x5e0;
+            offsets.thread_zone_element_size = 0x7e0;
+            offsets.thread_mach_exc_os_reason = 0x3c0;
+            offsets.thread_mach_exc_type = 0x3c4;
+            offsets.thread_mach_exc_code = 0x3c8;
+            offsets.thread_mach_exc_subcode = 0x3d0;
+        });
+        return &offsets;
+    }
+    if (target == KRWDuoRemoteCallTarget24A446H17Phone17_5) {
+        static dispatch_once_t once;
+        static KRWDuoRemoteCallOffsets offsets;
+        dispatch_once(&once, ^{
+            offsets = kKRWDuoRemoteCallOffsets24A94425;
+            /* iPhone17,5 / 24A446. */
+            offsets.allproc = UINT64_C(0xfffffff00b79c280);
+            offsets.pid_hash_descriptor = UINT64_C(0xfffffff00b840308);
+            offsets.platform_task_policy = 0;
+            offsets.proc_ro = 0x18;
+            offsets.proc_pid = 0x60;
+            offsets.proc_name = 0x55c;
+            offsets.proc_pid_hash_link = 0xa0;
+            offsets.proc_task = 0x768;
+            offsets.task_itk_space = 0x310;
+            offsets.task_threads = 0x50;
+            offsets.task_exc_guard = 0x614;
+            offsets.thread_control_port = 0x450;
+            offsets.thread_task_threads = 0x408;
+            offsets.thread_t_tro = 0x418;
+            offsets.thread_mutex_lck_mtx_data = 0x440;
+            offsets.thread_ctid = 0x4f0;
+            offsets.thread_ipc_active = 0x433;
+            offsets.thread_ast = 0x434;
+            offsets.thread_mach_exc_os_reason = 0x3b8;
+            offsets.thread_mach_exc_type = 0x3bc;
+            offsets.thread_mach_exc_code = 0x3c0;
+            offsets.thread_mach_exc_subcode = 0x3c8;
+        });
+        if (TerminusResolvedProcTaskOffset) offsets.proc_task = TerminusResolvedProcTaskOffset;
+        if (TerminusResolvedThreadTROOffset) offsets.thread_t_tro = TerminusResolvedThreadTROOffset;
+        if (TerminusResolvedThreadROTaskOffset) offsets.thread_ro_task = TerminusResolvedThreadROTaskOffset;
+        return &offsets;
+    }
+    if (target == KRWDuoRemoteCallTarget24A446ProMax) {
+        static dispatch_once_t once;
+        static KRWDuoRemoteCallOffsets offsets;
+        dispatch_once(&once, ^{
+            offsets = kKRWDuoRemoteCallOffsets24A94425;
+            /* iPhone19,3 / 24A446. */
+            offsets.allproc = UINT64_C(0xfffffe000b780840);
+            offsets.pid_hash_descriptor = UINT64_C(0xfffffe000b837948);
+            offsets.platform_task_policy = UINT64_C(0xfffffe0007ee0d88);
+        });
+        return &offsets;
+    }
+    if (target == KRWDuoRemoteCallTarget24B91034) {
+        static dispatch_once_t once;
+        static KRWDuoRemoteCallOffsets offsets;
+        dispatch_once(&once, ^{
+            offsets = kKRWDuoRemoteCallOffsets24A94425;
+            /* iPhone19,4 / 24B91034 (iOS 27.2.1). */
+            offsets.allproc = UINT64_C(0xfffffe000b820940);
+            offsets.pid_hash_descriptor = UINT64_C(0xfffffe000b8d7a28);
+            offsets.platform_task_policy = UINT64_C(0xfffffe0007ef0d88);
+            offsets.task_shared_region_slide = 0x640;
+        });
+        return &offsets;
+    }
+    if (target == KRWDuoRemoteCallTarget24A446H18Phone14) {
+        static dispatch_once_t once;
+        static KRWDuoRemoteCallOffsets offsets;
+        dispatch_once(&once, ^{
+            offsets = kKRWDuoRemoteCallOffsets24A94425;
+            /* iPhone14,2 / 24A446 (A15, T8110).  No direct allproc consumer
+             * was found in this kernelcache; use the verified PID hash. */
+            offsets.allproc = 0;
+            offsets.pid_hash_descriptor = UINT64_C(0xfffffff00adb41f8);
+            offsets.platform_task_policy = 0;
+            offsets.proc_pid_hash_link = 0xa0;
+            offsets.proc_pid = 0x60;
+            offsets.proc_name = 0x55c;
+            offsets.proc_task = 0x768;
+            offsets.task_itk_space = 0x310;
+            offsets.thread_control_port = 0x448;
+            offsets.thread_t_tro = 0x410;
+            offsets.thread_task_threads = 0x400;
+            offsets.thread_mutex_lck_mtx_data = 0x438;
+            offsets.thread_ctid = 0x4e8;
+            offsets.thread_ipc_active = 0x42b;
+            offsets.thread_ast = 0x42c;
+            offsets.thread_size = 0x5d0;
+            offsets.thread_zone_element_size = 0x7d0;
+            offsets.thread_mach_exc_os_reason = 0x3b0;
+            offsets.thread_mach_exc_type = 0x3b4;
+            offsets.thread_mach_exc_code = 0x3b8;
+            offsets.thread_mach_exc_subcode = 0x3c0;
+        });
         return &offsets;
     }
     return NULL;

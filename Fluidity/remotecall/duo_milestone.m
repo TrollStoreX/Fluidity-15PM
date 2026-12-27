@@ -482,14 +482,15 @@ static BOOL RCQuiesceTransport(uint32_t timeoutMs, krw_log_block_t logger,
     return YES;
 }
 
-/* iPhone16,2 / 24A446 keeps the older 0xfffffff... kernel layout whose VA
- * is 39 bits wide (the same layout the 24B156 legacy code documents).  The
- * 0xfffffe... A18/A19 targets use a 42-bit VA.  Canonicalizing with the
- * wrong width turns a ptrauth-signed pointer into a non-kernel value:
+/* iPhone16,1/16,2 and iPhone14,2 on 24A446 keep the older 0xfffffff...
+ * kernel layout whose VA is 39 bits wide.  The 0xfffffe... A18/A19 targets
+ * use a 42-bit VA.  Canonicalizing with the wrong width turns a
+ * ptrauth-signed pointer into a non-kernel value:
  * 0x43b4d965fc689380 -> 39-bit 0xffffffe5fc689380 (valid), 42-bit 0x165fc689380. */
 static BOOL RCIsOldKernelVALayout(void) {
-    return KRWDuoRemoteCallCurrentTarget() ==
-        KRWDuoRemoteCallTarget24A446H18Phone16;
+    KRWDuoRemoteCallTarget target = KRWDuoRemoteCallCurrentTarget();
+    return target == KRWDuoRemoteCallTarget24A446H18Phone16 ||
+           target == KRWDuoRemoteCallTarget24A446H18Phone14;
 }
 
 static uint64_t RCVAMask(void) {
@@ -856,8 +857,10 @@ static BOOL RCResolveProcByName(const char *wanted, uint64_t slide,
                                 uint64_t *procOut, pid_t *pidOut,
                                 NSError **error) {
     if (wanted && strcmp(wanted, "SpringBoard") == 0 &&
-        KRWDuoSystemValueEquals("hw.machine", "iPhone16,2") &&
-        KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+        (KRWDuoRemoteCallCurrentTarget() ==
+             KRWDuoRemoteCallTarget24A446H18Phone14 ||
+         (KRWDuoSystemValueEquals("hw.machine", "iPhone16,2") &&
+          KRWDuoSystemValueEquals("kern.osversion", "24A446")))) {
         return RCResolveProcByNameInPIDHash(wanted, slide, procOut,
                                             pidOut, error);
     }
