@@ -3357,9 +3357,6 @@ static void RCDuoCCViewDidAppear(id self, SEL _cmd, BOOL animated) {
                 modules.alpha = 1.0;
             } completion:nil];
     }
-    RCLog(gRCProcFindLogger,
-        @"RC DUO CC_ANIM APPEAR bg=0x%016llx modules=0x%016llx",
-        (uint64_t)(uintptr_t)background, (uint64_t)(uintptr_t)modules);
 }
 
 static void RCDuoApplyControlCenterAnimations(
