@@ -74,8 +74,9 @@ code into replayd:
   for system recordings (sessionType 5), so a settings-only cap has no effect.
 - **iOS 18-style pull-down UI (Control Center and Notification Center):** the
   old UI classes are gone and ControlCenterUI has no style switch.
-- **iOS 18 lock-screen-to-home animation:** the Genie transition classes expose
-  no enable/disable switch.
+- **iOS 18 lock-screen-to-home animation:** the SpringBoard dylib hook disables
+  the Genie transition before `didMoveToParentModifier:`, so the classic
+  full-screen-to-home zoom path is used.
 
 ## Building
 

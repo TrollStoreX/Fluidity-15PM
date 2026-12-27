@@ -2763,6 +2763,13 @@ static BOOL RCDuoApplyAnimationSpeed(
     return YES;
 }
 
+static BOOL RCDuoLoadAnimationDylib(
+    RCDuoPACSigner *signer, uint64_t targetThread,
+    uint64_t targetOriginalOptions, mach_port_t exceptionPort,
+    RCDuoExceptionMessage *pending, BOOL *pendingActive,
+    uint64_t mallocFn, uint64_t setjmpFn, NSString *dylibName,
+    NSString *logTag, krw_log_block_t logger, NSError **error);
+
 static BOOL RCDuoApplyWallpaperZoom(
     RCDuoPACSigner *signer, uint64_t targetThread,
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
@@ -3086,6 +3093,14 @@ static BOOL RCDuoApplyWallpaperZoom(
         @"RC DUO WALLPAPER_ZOOM PASS2 enabled=%d scale=%.3f target_class=0x%016llx old_imp=0x%016llx new_imp=0x%016llx",
         options->enabled ? 1 : 0, zoomScale, targetClass2, oldImp2,
         sourceImp);
+    NSError *dylibError = nil;
+    if (!RCDuoLoadAnimationDylib(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, mallocFn, setjmpFn, @"SBAnim.dylib",
+            @"SB_DYLIB", logger, &dylibError)) {
+        RCLog(logger, @"RC DUO WALLPAPER_ZOOM dylib load failed error=%@",
+              dylibError.localizedDescription);
+    }
     if (progress) progress(3);
 #undef RC_ZOOM_MSG
     return YES;
@@ -3325,16 +3340,17 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
     return YES;
 }
 
-static BOOL RCDuoLoadControlCenterAnimationDylib(
+static BOOL RCDuoLoadAnimationDylib(
     RCDuoPACSigner *signer, uint64_t targetThread,
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
     RCDuoExceptionMessage *pending, BOOL *pendingActive,
-    uint64_t mallocFn, uint64_t setjmpFn, krw_log_block_t logger,
-    NSError **error) {
+    uint64_t mallocFn, uint64_t setjmpFn, NSString *dylibName,
+    NSString *logTag, krw_log_block_t logger, NSError **error) {
     NSString *path = [[[NSBundle mainBundle] privateFrameworksPath]
-        stringByAppendingPathComponent:@"CCAnim.dylib"];
+        stringByAppendingPathComponent:dylibName];
     if (!path || ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
-        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=dylib missing path=%@", path);
+        RCLog(logger, @"RC DUO %@ FAIL error=dylib missing path=%@", logTag,
+              path);
         return NO;
     }
     const char *pathBytes = path.UTF8String;
@@ -3345,19 +3361,19 @@ static BOOL RCDuoLoadControlCenterAnimationDylib(
             signer, targetThread, targetOriginalOptions, exceptionPort,
             pending, pendingActive, mallocFn, mallocArgs, 1, NULL, 0,
             &buffer, logger, error, @"cc-dylib-buffer") || !buffer) {
-        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=buffer allocation");
+        RCLog(logger, @"RC DUO %@ FAIL error=buffer allocation", logTag);
         return NO;
     }
     if (!RCDuoWriteTargetBytes(
-            signer, targetThread, targetOriginalOptions, exceptionPort,
-            pending, pendingActive, setjmpFn, buffer, pathBytes, pathLength,
-            logger, error, @"cc-dylib-path")) {
-        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=string write");
+        signer, targetThread, targetOriginalOptions, exceptionPort,
+        pending, pendingActive, setjmpFn, buffer, pathBytes, pathLength,
+        logger, error, @"cc-dylib-path")) {
+        RCLog(logger, @"RC DUO %@ FAIL error=string write", logTag);
         return NO;
     }
     uint64_t dlopenFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "dlopen");
     if (!dlopenFn) {
-        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=dlopen symbols");
+        RCLog(logger, @"RC DUO %@ FAIL error=dlopen symbols", logTag);
         return NO;
     }
     uint64_t handle = 0;
@@ -3366,12 +3382,12 @@ static BOOL RCDuoLoadControlCenterAnimationDylib(
             signer, targetThread, targetOriginalOptions, exceptionPort,
             pending, pendingActive, dlopenFn, dlopenArgs, 2, NULL, 0,
             &handle, logger, error, @"cc-dylib-dlopen") || !handle) {
-        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=dlopen handle=0x%016llx",
-            handle);
+        RCLog(logger, @"RC DUO %@ FAIL error=dlopen handle=0x%016llx",
+              logTag, handle);
         return NO;
     }
-    RCLog(logger, @"RC DUO CC_DYLIB PASS path=%@ handle=0x%016llx",
-        path, handle);
+    RCLog(logger, @"RC DUO %@ PASS path=%@ handle=0x%016llx", logTag,
+          path, handle);
     return YES;
 }
 
@@ -3752,9 +3768,10 @@ static void RCDuoApplyControlCenterAnimations(
         hookTransition ? 1 : 0, hookPrimary ? 1 : 0,
         providerViewBefore, providerView,
         providerMetricsBefore, providerMetrics, mainBackground);
-    (void)RCDuoLoadControlCenterAnimationDylib(
+    (void)RCDuoLoadAnimationDylib(
         signer, targetThread, targetOriginalOptions, exceptionPort,
-        pending, pendingActive, mallocFn, setjmpFn, logger, &ccError);
+        pending, pendingActive, mallocFn, setjmpFn, @"CCAnim.dylib",
+        @"CC_DYLIB", logger, &ccError);
 #undef RC_CC_MSG
 }
 
