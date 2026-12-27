@@ -26,6 +26,8 @@ device/build pairs with a verified RemoteCall offset table:
 | iPhone 17 Pro (`iPhone18,1`) | 27.0.1 | `24A446` |
 | iPhone 17 Pro Max (`iPhone18,2`) | 27.0.1 | `24A446` |
 | iPhone 17 (`iPhone18,3`) | 27.2.1 | `24B156` |
+| iPhone 16 Pro (`iPhone17,1`) | 27.0.1 | `24A446` |
+| iPhone 16 Pro Max (`iPhone17,2`) | 27.0.1 | `24A446` |
 | iPhone 16e (`iPhone17,5`) | 27.0.1 | `24A446` |
 | iPhone 15 Pro Max (`iPhone16,2`) | 27.0.1 | `24A446` |
 | iPhone 15 Pro (`iPhone16,1`) | 27.0.1 | `24A446` |
