@@ -1,20 +1,18 @@
 # Fluidity
 
 Fluidity is a focused iOS app for tuning SpringBoard's app open/close animation
-speed, transition wallpaper zoom, Liquid Glass appearance, Notification Center
-icon animation, and an experimental Control Center background material setup live. It uses the
-Terminus kernel exploit.
+speed, transition wallpaper zoom, and the experimental Control Center
+background-sink/button-fade animation live. It uses the Terminus kernel exploit.
 
-> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放、液态玻璃清理/满血预设、通知中心图标飞入开关与控制中心背景下沉开关（实验性）。**
-> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom, Liquid Glass cleanup/full-glass preset, a Notification Center icon fly-in toggle, and an experimental Control Center background material toggle.**
+> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放与控制中心背景下沉/按钮渐变动画（实验性）。**
+> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom and an experimental Control Center background-sink/button-fade animation.**
 >
 > 未签名 IPA：[latest release](https://github.com/yc2334756386-tech/Fluidity-15PM/releases/latest/download/Fluidity-unsigned.ipa)
 
 ## Supported devices
 
-Animation speed, wallpaper zoom, Liquid Glass and Notification Center icon
-animation controls are available only on the exact device/build pairs with a
-verified offset table:
+Animation speed, wallpaper zoom, and Control Center animation controls are
+available only on the exact device/build pairs with a verified offset table:
 
 | Device | iOS version | Build |
 | --- | --- | --- |
@@ -35,12 +33,9 @@ resolved from the live kernel at runtime.
 3. Toggle app open/close wallpaper zoom and tap **应用切换壁纸缩放**. Enabled
    restores the legacy `1.20x` transition zoom; disabled uses the current
    `1.00x` default.
-4. Choose whether to remove the dark rim (ring shadow), highlights, or both,
-   disable the Notification Center icon fly-in, and/or enable the full-glass
-   preset, enable the Control Center background-sink/button-fade animation, then
-   tap **应用玻璃与通知中心**. The full-glass preset switches the system to a
-   Clear-style glass appearance and restores the regular glass filter values;
-   turning it off does not restore the previous system values.
+4. Enable **开启控制中心背景下沉与按钮渐变动画** and tap
+   **应用控制中心动画**. The Liquid Glass and Notification Center controls were
+   removed from the app UI.
 5. A log is written to `Documents/Fluidity.log` and can be viewed from the
    status section in the app.
 
@@ -51,20 +46,13 @@ wallpaper zoom control edits the live `SBFluidSwitcherAnimationSettings`
 `wallpaperScaleInApplication` value and installs the full-screen app-floor
 implementation on `SBFullScreenToHomeIconZoomSwitcherModifier` and
 `SBHomeScreenZoomSwitcherModifier`, so both opening and closing icon zoom
-transitions use it. Liquid Glass cleanup recursively walks
-SpringBoard's live view/layer tree from each window's root layer, rewrites the
-`glassBackground` CAFilter ring/shadow and key/fill highlight inputs, and zeroes
-the SDF highlight effect layers. The same pipeline toggles `iconsFlyIn` on the
-cover-sheet transition settings for the Notification Center icon fly-in, and the
-full-glass preset sets the system glass legibility setting to Clear, sets the
-glass tint amount to zero, and restores the regular glass filter values. The
-Control Center path enables zoom/alpha/clip on the overlay background material
-view. The earlier status-bar provider replacement and
-transition-significance/presentation-gesture swizzles were removed because they
-hung SpringBoard; the button fade is not restored in this build. The Notification Center path reads
-`CSLockScreenDomain` root settings directly
-instead of `SBCoverSheetPresentationManager sharedInstance`, avoiding the
-SpringBoard respring that occurred when writing the icon fly-in setting. No
+transitions use it. The Control Center path swaps in the status-bar overlay
+presentation provider, installs the transition-significance hook using
+`isPanDismissalAvailable`'s constant-return IMP, and leaves the 26.1 overlay
+background view to drive its sink through `presentationProgress`. The old
+`MTMaterialView` zoom/alpha setters were removed because they froze SpringBoard.
+The Liquid Glass cleanup and Notification Center icon-fly-in backend remains in
+the RemoteCall code, but those controls were removed from the app UI. No
 respring is required.
 
 Settings are applied live for the current SpringBoard session. Glass layers may
@@ -104,7 +92,7 @@ resolves to the latest `Fluidity-unsigned.ipa`.
 
 - `Fluidity/FluidityApp.swift`, `ContentView.swift` — SwiftUI interface
 - `Fluidity/FluidityRun.m`, `bridging_header.h` — apply pipeline and UI phases
-- `Fluidity/remotecall/duo_milestone.{h,m}` — RemoteCall core, animation-speed, wallpaper-zoom, Liquid Glass cleanup/preset and Notification Center icon-fly-in logic
+- `Fluidity/remotecall/duo_milestone.{h,m}` — RemoteCall core, animation speed, wallpaper zoom, Control Center animation, and retained Liquid Glass/Notification Center backend
 - `Fluidity/remotecall/duo_worker_io.{h,m}` — authenticated worker I/O
 - `Fluidity/remotecall/offsets_24a94425.h` — exact x1 target layouts
 - `sources/krw`, `sources/kaslr` — Terminus kernel read/write and KASLR recovery

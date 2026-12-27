@@ -3337,7 +3337,17 @@ static void RCDuoApplyControlCenterAnimations(
     uint64_t setjmpFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "setjmp");
     if (!setjmpFn) setjmpFn = (uint64_t)(uintptr_t)dlsym(
         RTLD_DEFAULT, "_setjmp");
-    if (!objcMsgSend || !mallocFn || !setjmpFn) {
+    uint64_t classGetClassMethodFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "class_getClassMethod");
+    uint64_t classGetInstanceMethodFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "class_getInstanceMethod");
+    uint64_t methodGetImplementationFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "method_getImplementation");
+    uint64_t methodSetImplementationFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "method_setImplementation");
+    if (!objcMsgSend || !mallocFn || !setjmpFn ||
+        !classGetClassMethodFn || !classGetInstanceMethodFn ||
+        !methodGetImplementationFn || !methodSetImplementationFn) {
         RCLog(logger, @"RC DUO CC_ANIM FAIL error=remote symbols unavailable");
         return;
     }
@@ -3489,57 +3499,6 @@ static void RCDuoApplyControlCenterAnimations(
         }
     }
 
-    uint64_t backgroundView = 0, materialView = 0;
-    if (mainVC) {
-        RC_CC_MSG(mainVC, "view", 0, 0, 0, 0, 0, NULL);
-        RC_CC_MSG(mainVC, "valueForKey:", 1,
-            keys[0], 0, 0, 0, &backgroundView);
-        if (!backgroundView) {
-            RC_CC_MSG(mainVC, "valueForKey:", 1,
-                keys[5], 0, 0, 0, &backgroundView);
-        }
-        if (backgroundView) {
-            RC_CC_MSG(backgroundView, "valueForKey:", 1,
-                keys[1], 0, 0, 0, &materialView);
-            if (!materialView) {
-                RC_CC_MSG(backgroundView, "layoutIfNeeded", 0,
-                    0, 0, 0, 0, NULL);
-                RC_CC_MSG(backgroundView, "valueForKey:", 1,
-                    keys[1], 0, 0, 0, &materialView);
-            }
-        }
-    }
-
-    BOOL zoomSet = NO, alphaSet = NO, clipSet = NO;
-    if (materialView) {
-        uint64_t selZoom = RCDuoSelector(signer, "setZoomEnabled:");
-        uint64_t selAlpha = RCDuoSelector(signer,
-            "setUseBuiltInAlphaTransformerAndBackdropScaleAdjustment:");
-        uint64_t selClip = RCDuoSelector(signer, "setIgnoresScreenClip:");
-        uint64_t responds = 0;
-        if (selZoom && RC_CC_MSG(materialView, "respondsToSelector:", 1,
-                selZoom, 0, 0, 0, &responds) && responds) {
-            RC_CC_MSG(materialView, "setZoomEnabled:", 1,
-                1, 0, 0, 0, NULL);
-            zoomSet = YES;
-        }
-        responds = 0;
-        if (selAlpha && RC_CC_MSG(materialView, "respondsToSelector:", 1,
-                selAlpha, 0, 0, 0, &responds) && responds) {
-            RC_CC_MSG(materialView,
-                "setUseBuiltInAlphaTransformerAndBackdropScaleAdjustment:",
-                1, 1, 0, 0, 0, NULL);
-            alphaSet = YES;
-        }
-        responds = 0;
-        if (selClip && RC_CC_MSG(materialView, "respondsToSelector:", 1,
-                selClip, 0, 0, 0, &responds) && responds) {
-            RC_CC_MSG(materialView, "setIgnoresScreenClip:", 1,
-                1, 0, 0, 0, NULL);
-            clipSet = YES;
-        }
-    }
-
     uint64_t currentProvider = 0;
     if (mainVC) {
         RC_CC_MSG(mainVC, "valueForKey:", 1,
@@ -3587,19 +3546,64 @@ static void RCDuoApplyControlCenterAnimations(
         }
     }
 
+    uint64_t providerClass = statusBarClass ? statusBarClass :
+        (slideUpClass ? slideUpClass : baseProviderClass);
+    uint64_t isPanIMP = 0;
+    if (providerClass) {
+        uint64_t isPanSel = RCDuoSelector(
+            signer, "isPanDismissalAvailable");
+        if (isPanSel) {
+            uint64_t method = 0;
+            uint64_t args[2] = { providerClass, isPanSel };
+            if (RCDuoRemoteDispatch(
+                    signer, targetThread, targetOriginalOptions, exceptionPort,
+                    pending, pendingActive, classGetInstanceMethodFn, args, 2,
+                    NULL, 0, &method, logger, &ccError,
+                    @"cc-is-pan-method") && method) {
+                uint64_t margs[1] = { method };
+                RCDuoRemoteDispatch(
+                    signer, targetThread, targetOriginalOptions, exceptionPort,
+                    pending, pendingActive, methodGetImplementationFn, margs, 1,
+                    NULL, 0, &isPanIMP, logger, &ccError, @"cc-is-pan-imp");
+            }
+        }
+    }
+    BOOL hookTransition = NO;
+    if (isPanIMP && transitionClass) {
+        uint64_t sel = RCDuoSelector(
+            signer, "isSignificantTransitionFrom:to:");
+        if (sel) {
+            uint64_t method = 0;
+            uint64_t args[2] = { transitionClass, sel };
+            if (RCDuoRemoteDispatch(
+                    signer, targetThread, targetOriginalOptions,
+                    exceptionPort, pending, pendingActive,
+                    classGetClassMethodFn, args, 2, NULL, 0, &method,
+                    logger, &ccError, @"cc-transition-method") && method) {
+                uint64_t margs[2] = { method, isPanIMP };
+                RCDuoRemoteDispatch(
+                    signer, targetThread, targetOriginalOptions,
+                    exceptionPort, pending, pendingActive,
+                    methodSetImplementationFn, margs, 2, NULL, 0, NULL,
+                    logger, &ccError, @"cc-transition-hook");
+                hookTransition = YES;
+            }
+        }
+    }
+
     /*
-     * Do not install isPanDismissalAvailable's IMP on
-     * CCUIOverlayTransitionState. That IMP expects a presentation-provider
-     * self; using it for isSignificantTransitionFrom:to: or
-     * presentationGesture corrupts state and hangs SpringBoard. The local
-     * material-view setup above is intentionally left in place.
+     * isPanDismissalAvailable is a constant `return 1` in the status-bar
+     * provider, so using its IMP as the class method
+     * isSignificantTransitionFrom:to: is safe and enables the existing
+     * module-alpha batch. The old MTMaterialView zoom/alpha/clip setters were
+     * removed: iOS 26.1's CCUIOverlayBackgroundView drives its sink through
+     * presentationProgress, and those old setters froze SpringBoard.
      */
 
     RCLog(logger,
-        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d bg=0x%016llx material=0x%016llx zoom=%d alpha=%d clip=%d",
+        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d transition_hook=%d",
         mainVC, currentProvider, providerReplaced ? 1 : 0,
-        backgroundView, materialView, zoomSet ? 1 : 0, alphaSet ? 1 : 0,
-        clipSet ? 1 : 0);
+        hookTransition ? 1 : 0);
 #undef RC_CC_MSG
 }
 
@@ -3616,10 +3620,14 @@ static BOOL RCDuoApplyGlassCleanup(
     }
     BOOL disableIconFlyIn = options->disableNotificationIconFlyIn;
     BOOL fullGlass = options->fullBloodedGlass;
-    if (!RCDuoApplyCoverSheetGlassSettings(
-            signer, targetThread, targetOriginalOptions, exceptionPort,
-            pending, pendingActive, disableIconFlyIn, fullGlass, progress,
-            logger, error)) return NO;
+    BOOL hasGlassWork = options->removeRingShadow || options->removeHighlights ||
+        disableIconFlyIn || fullGlass;
+    if (hasGlassWork) {
+        if (!RCDuoApplyCoverSheetGlassSettings(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, disableIconFlyIn, fullGlass, progress,
+                logger, error)) return NO;
+    }
     if (options->enableControlCenterAnimations) {
         RCDuoApplyControlCenterAnimations(
             signer, targetThread, targetOriginalOptions, exceptionPort,

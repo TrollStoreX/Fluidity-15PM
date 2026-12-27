@@ -128,9 +128,9 @@ struct ContentView: View {
         case .exploit:
             return "正在执行漏洞利用…"
         case .find:
-            return "正在查找玻璃图层…"
+            return "正在定位控制中心…"
         case .remote, .remote2:
-            return "正在应用玻璃与通知中心…"
+            return "正在应用控制中心动画…"
         case .remote3:
             return "正在完成…"
         default:
@@ -142,7 +142,7 @@ struct ContentView: View {
         if isGlassRunning { return glassProgressTitle }
         if glassPhase == .failed { return "重试" }
         if glassPhase == .done { return "再次应用" }
-        return "应用玻璃与通知中心"
+        return "应用控制中心动画"
     }
 
     private var glassStatusText: String {
@@ -180,7 +180,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Fluidity")
                             .font(.title2.weight(.bold))
-                        Text("SpringBoard 动画、壁纸缩放与液态玻璃设置")
+            Text("SpringBoard 动画、壁纸缩放与控制中心动画")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -276,19 +276,8 @@ struct ContentView: View {
             }
 
             Section {
-                Toggle("去除黑边（环形阴影）", isOn: $removeGlassRingShadow)
-                    .disabled(isBusy)
-
-                Toggle("去除高光", isOn: $removeGlassHighlights)
-                    .disabled(isBusy)
-
-                Toggle("关闭通知中心图标飞入动画", isOn: $disableNotificationIconFlyIn)
-                    .disabled(isBusy)
-
-                Toggle("满血液态玻璃（Beta 1 风格）", isOn: $fullBloodedGlass)
-                    .disabled(isBusy)
-
-                Toggle("开启控制中心背景下沉（实验性）", isOn: $enableControlCenterAnimations)
+                Toggle("开启控制中心背景下沉与按钮渐变动画",
+                       isOn: $enableControlCenterAnimations)
                     .disabled(isBusy)
 
                 Button(action: runGlassCleanup) {
@@ -316,9 +305,9 @@ struct ContentView: View {
                     }
                 }
             } header: {
-                Text("液态玻璃与通知中心")
+                Text("控制中心动画")
             } footer: {
-                Text("通过 RemoteCall 实时调整 SpringBoard 的液态玻璃与通知中心设置：\n• 去除黑边/高光：清理当前玻璃图层的环形阴影、Key/Fill 与玻璃高光。\n• 关闭图标飞入：关闭通知中心收起时桌面图标再次飞入的动画；关闭开关后再次应用即可恢复。\n• 满血液态玻璃：切换系统的 Liquid Glass 外观并去除染色，近似 iOS 26 beta 1 效果；关闭开关不会自动还原系统默认外观。\n• 控制中心动画：仅启用背景 material 的 zoom/alpha 设置；全局 transition hook 已移除以避免 SpringBoard 卡死，按钮渐变暂未恢复。\n重启或 SpringBoard 重建图层后，可能需要重新应用。")
+                Text("通过 RemoteCall 实时调整 SpringBoard 的控制中心动画：\n• 开启：恢复控制中心下拉时的背景下沉与按钮渐变动画。\n• 仅保留控制中心动画入口；液态玻璃与通知中心设置按钮已移除。\n重启或 SpringBoard 重建图层后，可能需要重新应用。")
             }
         }
         .navigationTitle("Fluidity")
@@ -473,8 +462,7 @@ struct ContentView: View {
         glassPhase = .kaslr
         showLog = false
         UIApplication.shared.isIdleTimerDisabled = true
-        FluidityApplyGlassCleanup(removeGlassRingShadow, removeGlassHighlights,
-                                  disableNotificationIconFlyIn, fullBloodedGlass,
+        FluidityApplyGlassCleanup(false, false, false, false,
                                   enableControlCenterAnimations) { newPhase in
             DispatchQueue.main.async {
                 finishGlassPhase(newPhase)
