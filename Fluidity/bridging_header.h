@@ -25,10 +25,15 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
                                  double closeSpeed, BOOL syncHome,
                                  void (^phase)(FluidityPhase phase));
 
-/// Runs KASLR and then applies the Home and Lock Screen wallpaper view zoom
-/// and parallax settings in SpringBoard through RemoteCall. Executes on a
+/// Runs KASLR and then restores or disables SpringBoard's wallpaper zoom
+/// during app open/close transitions through RemoteCall. Executes on a
 /// background queue; the block is called on that queue and must hop to the
 /// main queue itself.
-void FluidityApplyWallpaperScale(BOOL setZoom, double zoomFactor,
-                                 BOOL setParallax, BOOL parallaxEnabled,
-                                 void (^phase)(FluidityPhase phase));
+void FluidityApplyWallpaperZoom(BOOL enabled,
+                                void (^phase)(FluidityPhase phase));
+
+/// Runs KASLR and then removes or zeroes Liquid Glass rim and highlight
+/// passes in SpringBoard through RemoteCall. Executes on a background queue;
+/// the block is called on that queue and must hop to the main queue itself.
+void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
+                               void (^phase)(FluidityPhase phase));

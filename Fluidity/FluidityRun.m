@@ -76,9 +76,7 @@ static BOOL RunAnimationSpeed(BOOL enabled, double openSpeed,
     return passed;
 }
 
-static BOOL RunWallpaperScale(BOOL setZoom, double zoomFactor,
-                              BOOL setParallax, BOOL parallaxEnabled,
-                              void (^report)(FluidityPhase))
+static BOOL RunWallpaperZoom(BOOL enabled, void (^report)(FluidityPhase))
 {
     RCDuoWorkerIOPrepareLocalToken();
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -89,8 +87,8 @@ static BOOL RunWallpaperScale(BOOL setZoom, double zoomFactor,
     NSError *error = nil;
     BOOL connected = RCDuoWorkerIOConnect(&io, NULL, &error);
     BOOL attached = connected && krw_duo_attach_worker_io(&io, &error);
-    BOOL passed = attached && krw_duo_apply_wallpaper_scale(
-        setZoom, zoomFactor, setParallax, parallaxEnabled,
+    BOOL passed = attached && krw_duo_apply_wallpaper_zoom(
+        enabled,
         ^(NSInteger stage) {
             ReportRemoteCallStage(report, stage);
         }, ^(NSString *line) {
@@ -104,7 +102,40 @@ static BOOL RunWallpaperScale(BOOL setZoom, double zoomFactor,
     }
     if (!passed) {
         FluidityLog([NSString stringWithFormat:
-            @"wallpaper scale failed: %@",
+            @"wallpaper zoom failed: %@",
+            error.localizedDescription ?: @"unknown error"]);
+    }
+    return passed;
+}
+
+static BOOL RunGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
+                            void (^report)(FluidityPhase))
+{
+    RCDuoWorkerIOPrepareLocalToken();
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        RCDuoWorkerIOServer();
+    });
+
+    RCDuoWorkerIO io = {.fd = -1};
+    NSError *error = nil;
+    BOOL connected = RCDuoWorkerIOConnect(&io, NULL, &error);
+    BOOL attached = connected && krw_duo_attach_worker_io(&io, &error);
+    BOOL passed = attached && krw_duo_apply_glass_cleanup(
+        removeRingShadow, removeHighlights,
+        ^(NSInteger stage) {
+            ReportRemoteCallStage(report, stage);
+        }, ^(NSString *line) {
+            FluidityLog(line);
+        }, &error);
+
+    if (attached) krw_duo_detach_worker_io();
+    if (io.fd >= 0 && !krw_duo_worker_io_quarantined()) {
+        RCDuoWorkerIOQuiesce(&io, NULL);
+        RCDuoWorkerIOClose(&io);
+    }
+    if (!passed) {
+        FluidityLog([NSString stringWithFormat:
+            @"glass cleanup failed: %@",
             error.localizedDescription ?: @"unknown error"]);
     }
     return passed;
@@ -151,9 +182,8 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
     });
 }
 
-void FluidityApplyWallpaperScale(BOOL setZoom, double zoomFactor,
-                                 BOOL setParallax, BOOL parallaxEnabled,
-                                 void (^phase)(FluidityPhase))
+void FluidityApplyWallpaperZoom(BOOL enabled,
+                                void (^phase)(FluidityPhase))
 {
     void (^report)(FluidityPhase) = [phase copy];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -164,9 +194,8 @@ void FluidityApplyWallpaperScale(BOOL setZoom, double zoomFactor,
         }
 
         FluidityLog([NSString stringWithFormat:
-            @"requested wallpaper set_zoom=%d zoom=%.3f set_parallax=%d parallax=%d",
-            setZoom ? 1 : 0, zoomFactor, setParallax ? 1 : 0,
-            parallaxEnabled ? 1 : 0]);
+            @"requested wallpaper zoom enabled=%d",
+            enabled ? 1 : 0]);
         report(FluidityPhaseKASLR);
         int status = krw_init(^(NSString *line) {
             FluidityLog(line);
@@ -187,8 +216,47 @@ void FluidityApplyWallpaperScale(BOOL setZoom, double zoomFactor,
             @"krw ready slide=%#llx base=%#llx",
             info.kernelSlide, info.kernelBase]);
 
-        BOOL passed = RunWallpaperScale(setZoom, zoomFactor, setParallax,
-                                        parallaxEnabled, report);
+        BOOL passed = RunWallpaperZoom(enabled, report);
+        report(passed ? FluidityPhaseDone : FluidityPhaseFailed);
+    });
+}
+
+void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
+                               void (^phase)(FluidityPhase))
+{
+    void (^report)(FluidityPhase) = [phase copy];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (!FluidityIsSupportedDevice()) {
+            FluidityLog(@"unsupported device or build");
+            report(FluidityPhaseFailed);
+            return;
+        }
+
+        FluidityLog([NSString stringWithFormat:
+            @"requested glass cleanup ring=%d highlights=%d",
+            removeRingShadow ? 1 : 0, removeHighlights ? 1 : 0]);
+        report(FluidityPhaseKASLR);
+        int status = krw_init(^(NSString *line) {
+            FluidityLog(line);
+            if ([line containsString:@"KASLR RESOLVED"] ||
+                [line containsString:@"KASLR CACHE HIT"]) {
+                report(FluidityPhaseExploit);
+            }
+        });
+        if (status != KRWStatusOK) {
+            FluidityLog([NSString stringWithFormat:@"krw_init failed: %@",
+                krw_last_error()]);
+            report(FluidityPhaseFailed);
+            return;
+        }
+
+        KRWInfo info = krw_info();
+        FluidityLog([NSString stringWithFormat:
+            @"krw ready slide=%#llx base=%#llx",
+            info.kernelSlide, info.kernelBase]);
+
+        BOOL passed = RunGlassCleanup(removeRingShadow, removeHighlights,
+                                      report);
         report(passed ? FluidityPhaseDone : FluidityPhaseFailed);
     });
 }

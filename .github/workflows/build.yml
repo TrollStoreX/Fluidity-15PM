@@ -99,8 +99,9 @@ jobs:
           Supports iPhone 15 Pro Max (iPhone16,2) on iOS 27.0.1 (24A446).
 
           - SpringBoard app open/close animation speed controls
-          - Home and Lock Screen wallpaper zoom (0.50x-1.50x, 1.00x stock)
-          - Parallax enable/disable toggle
+          - App open/close wallpaper zoom toggle (1.20x legacy restore, 1.00x current default)
+          - SpringBoard Liquid Glass rim/shadow and highlight cleanup
+          - Simplified Chinese app interface
 
           The IPA is unsigned. Install it with your existing signing or sideloading tool.
           Changes apply live to SpringBoard for the current boot; re-apply after a reboot.

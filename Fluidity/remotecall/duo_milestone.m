@@ -2254,23 +2254,18 @@ typedef struct {
 } RCDuoAnimSpeedOptions;
 
 typedef struct {
-    BOOL setZoom;
-    double zoomFactor;
-    BOOL setParallax;
-    BOOL parallaxEnabled;
-} RCDuoWallpaperOptions;
+    BOOL enabled;
+} RCDuoWallpaperZoomOptions;
+
+typedef struct {
+    BOOL removeRingShadow;
+    BOOL removeHighlights;
+} RCDuoGlassCleanupOptions;
 
 static double RCDuoClampAnimSpeed(double value) {
     if (value != value || value <= 0.0) return 1.0;
     if (value < 0.15) return 0.15;
     if (value > 3.0) return 3.0;
-    return value;
-}
-
-static double RCDuoClampWallpaperZoom(double value) {
-    if (value != value || value <= 0.0) return 1.0;
-    if (value < 0.5) return 0.5;
-    if (value > 1.5) return 1.5;
     return value;
 }
 
@@ -2759,18 +2754,18 @@ static BOOL RCDuoApplyAnimationSpeed(
     return YES;
 }
 
-static BOOL RCDuoApplyWallpaperScale(
+static BOOL RCDuoApplyWallpaperZoom(
     RCDuoPACSigner *signer, uint64_t targetThread,
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
     RCDuoExceptionMessage *pending, BOOL *pendingActive,
-    const RCDuoWallpaperOptions *options, void (^progress)(NSInteger),
+    const RCDuoWallpaperZoomOptions *options, void (^progress)(NSInteger),
     krw_log_block_t logger, NSError **error) {
-    if (!options) return NO;
-    if (!options->setZoom && !options->setParallax) {
-        RCLog(logger, @"RC DUO WALLPAPER SKIP no-actions");
-        return YES;
+    if (!options) {
+        if (error) *error = RCError(203,
+            @"wallpaper zoom options were missing");
+        return NO;
     }
-    double zoomFactor = RCDuoClampWallpaperZoom(options->zoomFactor);
+    double zoomScale = options->enabled ? 1.2 : 1.0;
 
     uint64_t objcMsgSend = (uint64_t)(uintptr_t)dlsym(
         RTLD_DEFAULT, "objc_msgSend");
@@ -2781,251 +2776,534 @@ static BOOL RCDuoApplyWallpaperScale(
     uint64_t objcGetClassFn = (uint64_t)(uintptr_t)dlsym(
         RTLD_DEFAULT, "objc_getClass");
     if (!objcMsgSend || !mallocFn || !setjmpFn || !objcGetClassFn) {
-        if (error) *error = RCError(190,
-            @"wallpaper scale remote call targets were unavailable");
+        if (error) *error = RCError(204,
+            @"wallpaper zoom remote call targets were unavailable");
         return NO;
     }
 
-    char blob[0x100] = {0};
-    size_t blobLen = 0;
-#define RC_DUO_WALLPAPER_APPEND_STRING(field, literal) do { \
-        field = blobLen; \
-        const size_t length = sizeof(literal); \
-        memcpy(blob + blobLen, (literal), length); \
-        blobLen += length; \
-    } while (0)
-    size_t offControllerClass = 0, offZoomKey = 0, offParallaxKey = 0;
-    RC_DUO_WALLPAPER_APPEND_STRING(
-        offControllerClass, "SBWallpaperController");
-    RC_DUO_WALLPAPER_APPEND_STRING(offZoomKey, "zoomFactor");
-    RC_DUO_WALLPAPER_APPEND_STRING(offParallaxKey, "parallaxEnabled");
-    char zoomString[24] = {0};
-    snprintf(zoomString, sizeof(zoomString), "%.3f", zoomFactor);
-    size_t offZoomValue = blobLen;
-    size_t zoomStringLength = strlen(zoomString) + 1;
-    if (blobLen + zoomStringLength > sizeof(blob)) {
-        if (error) *error = RCError(191,
-            @"wallpaper scale string blob overflow");
+    uint64_t stringClass = RCDuoClass(signer, "NSString");
+    uint64_t decimalClass = RCDuoClass(signer, "NSDecimalNumber");
+    if (!stringClass || !decimalClass) {
+        if (error) *error = RCError(205,
+            @"wallpaper zoom Foundation classes were unavailable");
         return NO;
     }
-    memcpy(blob + blobLen, zoomString, zoomStringLength);
-    blobLen += zoomStringLength;
-#undef RC_DUO_WALLPAPER_APPEND_STRING
+
+    char blob[0x300] = {0};
+    size_t blobLen = 0;
+    size_t offClassName = 0, offAnimSettingsKey = 0;
+    size_t offScaleKey = 0, offScaleText = 0;
+#define RC_ZOOM_APPEND(offsetVar, value) do { size_t _len = strlen(value) + 1; if (blobLen + _len > sizeof(blob)) { if (error) *error = RCError(206, @"wallpaper zoom string table overflow"); return NO; } (offsetVar) = blobLen; memcpy(blob + blobLen, (value), _len); blobLen += _len; } while (0)
+    RC_ZOOM_APPEND(offClassName, "SBAppSwitcherDomain");
+    RC_ZOOM_APPEND(offAnimSettingsKey, "animationSettings");
+    RC_ZOOM_APPEND(offScaleKey, "wallpaperScaleInApplication");
+    char scaleText[32] = {0};
+    snprintf(scaleText, sizeof(scaleText), "%.3f", zoomScale);
+    RC_ZOOM_APPEND(offScaleText, scaleText);
+#undef RC_ZOOM_APPEND
+
+    uint64_t arguments[1] = {sizeof(blob)};
+    uint64_t result = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, mallocFn, arguments, 1, NULL, 0,
+            &result, logger, error, @"wall-zoom-malloc")) return NO;
+    uint64_t buffer = result;
+    if (!buffer) {
+        if (error) *error = RCError(207,
+            @"wallpaper zoom target buffer allocation failed");
+        return NO;
+    }
+    if (!RCDuoWriteTargetBytes(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, setjmpFn, buffer, blob, blobLen, logger,
+            error, @"wall-zoom-spill")) return NO;
+    if (progress) progress(1);
+
+    uint64_t classArguments[1] = {buffer + offClassName};
+    uint64_t domainClass = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, objcGetClassFn, classArguments, 1,
+            NULL, 0, &domainClass, logger, error, @"wall-zoom-class")) {
+        return NO;
+    }
+    if (!domainClass) {
+        if (error) *error = RCError(208,
+            @"SBAppSwitcherDomain was unavailable in SpringBoard");
+        return NO;
+    }
+
+#define RC_ZOOM_MSG(receiver_, selector_, count_, a1_, a2_, a3_, a4_, out_) RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions, exceptionPort, pending, pendingActive, objcMsgSend, (receiver_), (selector_), (count_), (a1_), (a2_), (a3_), (a4_), (out_), logger, error)
+    uint64_t animSettingsKey = 0, rootSettings = 0, animSettings = 0;
+    uint64_t scaleKey = 0, scaleString = 0, scaleNumber = 0;
+    if (!RC_ZOOM_MSG(stringClass, "stringWithUTF8String:", 1,
+                     buffer + offAnimSettingsKey, 0, 0, 0,
+                     &animSettingsKey) || !animSettingsKey) {
+        if (error && !*error) *error = RCError(209,
+            @"animationSettings key string creation failed");
+        return NO;
+    }
+    if (!RC_ZOOM_MSG(domainClass, "rootSettings", 0, 0, 0, 0, 0,
+                     &rootSettings) || !rootSettings) {
+        if (error && !*error) *error = RCError(209,
+            @"SBAppSwitcherDomain rootSettings was nil");
+        return NO;
+    }
+    if (!RC_ZOOM_MSG(rootSettings, "valueForKey:", 1, animSettingsKey, 0, 0, 0,
+                     &animSettings) || !animSettings) {
+        if (error && !*error) *error = RCError(209,
+            @"SpringBoard animationSettings was nil");
+        return NO;
+    }
+    if (!RC_ZOOM_MSG(stringClass, "stringWithUTF8String:", 1,
+                     buffer + offScaleKey, 0, 0, 0, &scaleKey) || !scaleKey) {
+        if (error && !*error) *error = RCError(209,
+            @"wallpaperScaleInApplication key string creation failed");
+        return NO;
+    }
+    if (!RC_ZOOM_MSG(stringClass, "stringWithUTF8String:", 1,
+                     buffer + offScaleText, 0, 0, 0, &scaleString) ||
+        !scaleString) {
+        if (error && !*error) *error = RCError(209,
+            @"wallpaper zoom decimal string creation failed");
+        return NO;
+    }
+    if (!RC_ZOOM_MSG(decimalClass, "decimalNumberWithString:", 1,
+                     scaleString, 0, 0, 0, &scaleNumber) || !scaleNumber) {
+        if (error && !*error) *error = RCError(209,
+            @"wallpaper zoom decimal number creation failed");
+        return NO;
+    }
+    if (progress) progress(2);
+    if (!RC_ZOOM_MSG(animSettings, "setValue:forKey:", 2,
+                     scaleNumber, scaleKey, 0, 0, NULL)) {
+        if (error && !*error) *error = RCError(210,
+            @"wallpaperScaleInApplication update failed");
+        return NO;
+    }
+
+    RCLog(logger,
+        @"RC DUO WALLPAPER_ZOOM PASS enabled=%d scale=%.3f anim_settings=0x%016llx",
+        options->enabled ? 1 : 0, zoomScale, animSettings);
+    if (progress) progress(3);
+#undef RC_ZOOM_MSG
+    return YES;
+}
+
+static BOOL RCDuoApplyGlassCleanup(
+    RCDuoPACSigner *signer, uint64_t targetThread,
+    uint64_t targetOriginalOptions, mach_port_t exceptionPort,
+    RCDuoExceptionMessage *pending, BOOL *pendingActive,
+    const RCDuoGlassCleanupOptions *options, void (^progress)(NSInteger),
+    krw_log_block_t logger, NSError **error) {
+    if (!options) {
+        if (error) *error = RCError(220,
+            @"glass cleanup options were missing");
+        return NO;
+    }
+    BOOL removeRing = options->removeRingShadow;
+    BOOL removeHighlights = options->removeHighlights;
+    if (!removeRing && !removeHighlights) {
+        RCLog(logger, @"RC DUO GLASS SKIP no-actions");
+        return YES;
+    }
+
+    uint64_t objcMsgSend = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "objc_msgSend");
+    uint64_t mallocFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "malloc");
+    uint64_t setjmpFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "setjmp");
+    if (!setjmpFn) setjmpFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "_setjmp");
+    if (!objcMsgSend || !mallocFn || !setjmpFn) {
+        if (error) *error = RCError(221,
+            @"glass cleanup remote call targets were unavailable");
+        return NO;
+    }
+
+    uint64_t stringClass = RCDuoClass(signer, "NSString");
+    uint64_t arrayClass = RCDuoClass(signer, "NSArray");
+    uint64_t mutableArrayClass = RCDuoClass(signer, "NSMutableArray");
+    uint64_t predicateClass = RCDuoClass(signer, "NSPredicate");
+    uint64_t numberClass = RCDuoClass(signer, "NSNumber");
+    uint64_t applicationClass = RCDuoClass(signer, "UIApplication");
+    if (!stringClass || !arrayClass || !mutableArrayClass ||
+        !predicateClass || !numberClass || !applicationClass) {
+        if (error) *error = RCError(222,
+            @"glass cleanup Foundation or UIKit classes were unavailable");
+        return NO;
+    }
+    uint64_t casdfLayerClass = RCDuoClass(signer, "CASDFLayer");
+    uint64_t keyFillClass = RCDuoClass(
+        signer, "CASDFKeyFillHighlightEffect");
+    uint64_t glassHighlightClass = RCDuoClass(
+        signer, "CASDFGlassHighlightEffect");
+    uint64_t shadowEffectClass = RCDuoClass(signer, "CASDFShadowEffect");
+
+    static const char *const filterKeys[] = {
+        "inputRingShadowMask",
+        "inputRingShadowOpacity",
+        "inputRingShadowStrokeWidth",
+        "inputRingShadowOffset",
+        "inputRingShadowBlurRadius",
+        "inputShadowOpacity",
+        "inputSDRShadowOpacity",
+        "inputKeyFillHighlightAmount",
+    };
+    static const char *const effectKeys[] = {
+        "keyAmount",
+        "fillAmount",
+        "amount",
+    };
+    char blob[0x400] = {0};
+    size_t blobLen = 0;
+    size_t filterKeyOffsets[sizeof(filterKeys) / sizeof(filterKeys[0])] = {0};
+    size_t effectKeyOffsets[sizeof(effectKeys) / sizeof(effectKeys[0])] = {0};
+    size_t offGlassName = 0, offGlassFormat = 0, offClassFormat = 0;
+#define RC_GLASS_APPEND(offsetVar, value) do { size_t _len = strlen(value) + 1; if (blobLen + _len > sizeof(blob)) { if (error) *error = RCError(223, @"glass cleanup string table overflow"); return NO; } (offsetVar) = blobLen; memcpy(blob + blobLen, (value), _len); blobLen += _len; } while (0)
+    for (size_t index = 0;
+         index < sizeof(filterKeys) / sizeof(filterKeys[0]); ++index) {
+        RC_GLASS_APPEND(filterKeyOffsets[index], filterKeys[index]);
+    }
+    for (size_t index = 0;
+         index < sizeof(effectKeys) / sizeof(effectKeys[0]); ++index) {
+        RC_GLASS_APPEND(effectKeyOffsets[index], effectKeys[index]);
+    }
+    RC_GLASS_APPEND(offGlassName, "glassBackground");
+    RC_GLASS_APPEND(offGlassFormat, "ANY filters.name == 'glassBackground'");
+    RC_GLASS_APPEND(offClassFormat, "class == %@");
+#undef RC_GLASS_APPEND
 
     uint64_t mallocArgs[1] = {sizeof(blob)};
     uint64_t result = 0;
     if (!RCDuoRemoteDispatch(
             signer, targetThread, targetOriginalOptions, exceptionPort,
             pending, pendingActive, mallocFn, mallocArgs, 1, NULL, 0,
-            &result, logger, error, @"wallpaper-malloc")) return NO;
+            &result, logger, error, @"glass-malloc")) return NO;
     uint64_t buffer = result;
     if (!buffer) {
-        if (error) *error = RCError(192,
-            @"wallpaper scale target buffer allocation failed");
+        if (error) *error = RCError(224,
+            @"glass cleanup target buffer allocation failed");
         return NO;
     }
     if (!RCDuoWriteTargetBytes(
             signer, targetThread, targetOriginalOptions, exceptionPort,
             pending, pendingActive, setjmpFn, buffer, blob, blobLen, logger,
-            error, @"wallpaper-spill")) return NO;
+            error, @"glass-spill")) return NO;
     if (progress) progress(1);
 
-    uint64_t classArgs[1] = {buffer + offControllerClass};
-    uint64_t controllerClass = 0;
-    if (!RCDuoRemoteDispatch(
-            signer, targetThread, targetOriginalOptions, exceptionPort,
-            pending, pendingActive, objcGetClassFn, classArgs, 1, NULL, 0,
-            &controllerClass, logger, error, @"wallpaper-class")) return NO;
-    if (!controllerClass) {
-        if (error) *error = RCError(193,
-            @"SBWallpaperController was unavailable in SpringBoard");
-        return NO;
-    }
-    RCLog(logger,
-        @"RC DUO WALLPAPER class=SBWallpaperController ptr=0x%016llx",
-        controllerClass);
-
-    uint64_t stringClass = RCDuoClass(signer, "NSString");
-    uint64_t decimalClass = RCDuoClass(signer, "NSDecimalNumber");
-    uint64_t numberClass = RCDuoClass(signer, "NSNumber");
-    if (!stringClass || !decimalClass || !numberClass) {
-        if (error) *error = RCError(194,
-            @"wallpaper scale Foundation classes were unavailable");
-        return NO;
-    }
-
-    uint64_t controller = 0;
-    if (!RCDuoRemoteMessage(
-            signer, targetThread, targetOriginalOptions, exceptionPort,
-            pending, pendingActive, objcMsgSend, controllerClass,
-            "sharedInstance", 0, 0, 0, 0, 0, &controller, logger, error) ||
-        !controller) {
-        if (error && !*error) *error = RCError(195,
-            @"SBWallpaperController sharedInstance was nil");
-        return NO;
-    }
-    RCLog(logger,
-        @"RC DUO WALLPAPER controller=0x%016llx", controller);
-
-    uint64_t zoomKey = 0, zoomValue = 0;
-    uint64_t parallaxKey = 0, parallaxValue = 0;
-    if (options->setZoom) {
-        if (!RCDuoRemoteMessage(
-                signer, targetThread, targetOriginalOptions, exceptionPort,
-                pending, pendingActive, objcMsgSend, stringClass,
-                "stringWithUTF8String:", 1, buffer + offZoomKey, 0, 0, 0,
-                &zoomKey, logger, error) || !zoomKey) {
-            if (error && !*error) *error = RCError(196,
-                @"wallpaper scale key string creation failed");
-            return NO;
-        }
-        if (!RCDuoRemoteMessage(
-                signer, targetThread, targetOriginalOptions, exceptionPort,
-                pending, pendingActive, objcMsgSend, decimalClass,
-                "decimalNumberWithString:", 1, buffer + offZoomValue, 0, 0, 0,
-                &zoomValue, logger, error) || !zoomValue) {
-            if (error && !*error) *error = RCError(196,
-                @"wallpaper scale number creation failed");
+#define RC_GLASS_MSG(receiver_, selector_, count_, a1_, a2_, a3_, a4_, out_) RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions, exceptionPort, pending, pendingActive, objcMsgSend, (receiver_), (selector_), (count_), (a1_), (a2_), (a3_), (a4_), (out_), logger, error)
+    uint64_t filterKeyObjects[sizeof(filterKeys) / sizeof(filterKeys[0])] = {0};
+    uint64_t effectKeyObjects[sizeof(effectKeys) / sizeof(effectKeys[0])] = {0};
+    for (size_t index = 0;
+         index < sizeof(filterKeys) / sizeof(filterKeys[0]); ++index) {
+        if (!RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
+                          buffer + filterKeyOffsets[index], 0, 0, 0,
+                          &filterKeyObjects[index]) ||
+            !filterKeyObjects[index]) {
+            if (error && !*error) *error = RCError(225,
+                @"glass cleanup filter key string creation failed");
             return NO;
         }
     }
-    if (options->setParallax) {
-        if (!RCDuoRemoteMessage(
-                signer, targetThread, targetOriginalOptions, exceptionPort,
-                pending, pendingActive, objcMsgSend, stringClass,
-                "stringWithUTF8String:", 1, buffer + offParallaxKey, 0, 0, 0,
-                &parallaxKey, logger, error) || !parallaxKey) {
-            if (error && !*error) *error = RCError(196,
-                @"wallpaper parallax key string creation failed");
+    for (size_t index = 0;
+         index < sizeof(effectKeys) / sizeof(effectKeys[0]); ++index) {
+        if (!RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
+                          buffer + effectKeyOffsets[index], 0, 0, 0,
+                          &effectKeyObjects[index]) ||
+            !effectKeyObjects[index]) {
+            if (error && !*error) *error = RCError(225,
+                @"glass cleanup effect key string creation failed");
             return NO;
         }
-        if (!RCDuoRemoteMessage(
-                signer, targetThread, targetOriginalOptions, exceptionPort,
-                pending, pendingActive, objcMsgSend, numberClass,
-                "numberWithBool:", 1, options->parallaxEnabled ? 1 : 0, 0, 0, 0,
-                &parallaxValue, logger, error) || !parallaxValue) {
-            if (error && !*error) *error = RCError(196,
-                @"wallpaper parallax number creation failed");
+    }
+    uint64_t glassName = 0, glassFormat = 0, classFormat = 0;
+    uint64_t numberZero = 0;
+    if (!RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
+                      buffer + offGlassName, 0, 0, 0, &glassName) ||
+        !glassName ||
+        !RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
+                      buffer + offGlassFormat, 0, 0, 0, &glassFormat) ||
+        !glassFormat ||
+        !RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
+                      buffer + offClassFormat, 0, 0, 0, &classFormat) ||
+        !classFormat ||
+        !RC_GLASS_MSG(numberClass, "numberWithInteger:", 1, 0, 0, 0, 0,
+                      &numberZero) || !numberZero) {
+        if (error && !*error) *error = RCError(225,
+            @"glass cleanup filter name or predicate strings were unavailable");
+        return NO;
+    }
+
+    uint64_t glassPredicate = 0;
+    if (!RC_GLASS_MSG(predicateClass, "predicateWithFormat:", 1,
+                      glassFormat, 0, 0, 0, &glassPredicate) ||
+        !glassPredicate) {
+        if (error && !*error) *error = RCError(226,
+            @"glass cleanup glassBackground predicate creation failed");
+        return NO;
+    }
+    uint64_t casdfPredicate = 0;
+    if (casdfLayerClass) {
+        uint64_t classArray = 0;
+        if (!RC_GLASS_MSG(arrayClass, "arrayWithObject:", 1, casdfLayerClass,
+                          0, 0, 0, &classArray) || !classArray ||
+            !RC_GLASS_MSG(predicateClass,
+                          "predicateWithFormat:argumentArray:", 2, classFormat,
+                          classArray, 0, 0, &casdfPredicate) || !casdfPredicate) {
+            if (error && !*error) *error = RCError(226,
+                @"glass cleanup CASDFLayer predicate creation failed");
             return NO;
         }
     }
 
-    uint64_t respondsSelector =
-        RCDuoSelector(signer, "respondsToSelector:");
-    uint64_t zoomSetterSelector = RCDuoSelector(signer, "setZoomFactor:");
-    uint64_t parallaxSetterSelector =
-        RCDuoSelector(signer, "setParallaxEnabled:");
-    uint64_t updateSelector =
-        RCDuoSelector(signer, "_updateContentViewScale");
-    if (!respondsSelector ||
-        (options->setZoom && (!zoomSetterSelector || !updateSelector)) ||
-        (options->setParallax && !parallaxSetterSelector)) {
-        if (error) *error = RCError(197,
-            @"wallpaper scale view selectors were unavailable");
+    uint64_t app = 0;
+    if (!RC_GLASS_MSG(applicationClass, "sharedApplication", 0, 0, 0, 0, 0,
+                      &app) || !app) {
+        if (error && !*error) *error = RCError(227,
+            @"UIApplication.sharedApplication was nil in SpringBoard");
+        return NO;
+    }
+    uint64_t windows = 0;
+    if (!RC_GLASS_MSG(app, "windows", 0, 0, 0, 0, 0, &windows) || !windows) {
+        if (error && !*error) *error = RCError(227,
+            @"SpringBoard returned no UIApplication windows");
+        return NO;
+    }
+    uint64_t windowCount = 0;
+    if (!RC_GLASS_MSG(windows, "count", 0, 0, 0, 0, 0, &windowCount) ||
+        !windowCount) {
+        if (error && !*error) *error = RCError(227,
+            @"SpringBoard returned an empty window list");
+        return NO;
+    }
+    uint64_t allLayers = 0;
+    if (!RC_GLASS_MSG(mutableArrayClass, "array", 0, 0, 0, 0, 0,
+                      &allLayers) || !allLayers) {
+        if (error && !*error) *error = RCError(227,
+            @"glass cleanup layer array creation failed");
+        return NO;
+    }
+    uint64_t allSublayersSelector = RCDuoSelector(
+        signer, "_allSublayers");
+    if (!allSublayersSelector) {
+        if (error) *error = RCError(227,
+            @"_allSublayers selector translation failed");
         return NO;
     }
 
-    unsigned appliedViews = 0, missingViews = 0;
-    unsigned zoomApplied = 0, parallaxApplied = 0;
-    static const uint64_t variants[2] = {1, 0};
-    for (unsigned index = 0; index < 2; ++index) {
-        uint64_t variant = variants[index];
-        uint64_t view = 0;
-        if (!RCDuoRemoteMessage(
-                signer, targetThread, targetOriginalOptions, exceptionPort,
-                pending, pendingActive, objcMsgSend, controller,
-                "_wallpaperViewForVariant:", 1, variant, 0, 0, 0,
-                &view, logger, error)) return NO;
-        if (!view) {
-            ++missingViews;
-            RCLog(logger,
-                @"RC DUO WALLPAPER view_missing variant=%llu", variant);
-            continue;
+    unsigned scannedWindows = 0;
+    for (uint64_t windowIndex = 0; windowIndex < windowCount; ++windowIndex) {
+        uint64_t window = 0;
+        if (!RC_GLASS_MSG(windows, "objectAtIndex:", 1, windowIndex, 0, 0, 0,
+                          &window) || !window) {
+            if (error && !*error) *error = RCError(227,
+                @"glass cleanup window enumeration failed");
+            return NO;
         }
-        ++appliedViews;
-        RCLog(logger,
-            @"RC DUO WALLPAPER view variant=%llu ptr=0x%016llx",
-            variant, view);
-        if (options->setZoom) {
-            uint64_t supported = 0;
-            if (!RCDuoRemoteMessage(
-                    signer, targetThread, targetOriginalOptions,
-                    exceptionPort, pending, pendingActive, objcMsgSend, view,
-                    "respondsToSelector:", 1, zoomSetterSelector, 0, 0, 0,
-                    &supported, logger, error)) return NO;
-            if (supported & 0xff) {
-                if (!RCDuoRemoteMessage(
-                        signer, targetThread, targetOriginalOptions,
-                        exceptionPort, pending, pendingActive, objcMsgSend, view,
-                        "setValue:forKey:", 2, zoomValue, zoomKey, 0, 0,
-                        NULL, logger, error)) return NO;
-                uint64_t updateSupported = 0;
-                if (!RCDuoRemoteMessage(
-                        signer, targetThread, targetOriginalOptions,
-                        exceptionPort, pending, pendingActive, objcMsgSend, view,
-                        "respondsToSelector:", 1, updateSelector, 0, 0, 0,
-                        &updateSupported, logger, error)) return NO;
-                if (updateSupported & 0xff) {
-                    if (!RCDuoRemoteMessage(
-                            signer, targetThread, targetOriginalOptions,
-                            exceptionPort, pending, pendingActive, objcMsgSend,
-                            view, "_updateContentViewScale", 0, 0, 0, 0, 0,
-                            NULL, logger, error)) return NO;
-                } else {
-                    RCLog(logger,
-                        @"RC DUO WALLPAPER update_selector_missing variant=%llu view=0x%016llx",
-                        variant, view);
-                }
-                ++zoomApplied;
-            } else {
-                RCLog(logger,
-                    @"RC DUO WALLPAPER zoom_unsupported variant=%llu view=0x%016llx",
-                    variant, view);
+        uint64_t responds = 0;
+        if (!RC_GLASS_MSG(window, "respondsToSelector:", 1,
+                          allSublayersSelector, 0, 0, 0, &responds)) return NO;
+        if (!(responds & 0xff)) continue;
+        uint64_t windowLayers = 0;
+        if (!RC_GLASS_MSG(window, "_allSublayers", 0, 0, 0, 0, 0,
+                          &windowLayers)) return NO;
+        if (windowLayers) {
+            if (!RC_GLASS_MSG(allLayers, "addObjectsFromArray:", 1,
+                              windowLayers, 0, 0, 0, NULL)) return NO;
+            ++scannedWindows;
+        }
+    }
+    if (!scannedWindows) {
+        if (error) *error = RCError(228,
+            @"no SpringBoard window exposed _allSublayers");
+        return NO;
+    }
+    uint64_t layerCount = 0;
+    if (!RC_GLASS_MSG(allLayers, "count", 0, 0, 0, 0, 0, &layerCount) ||
+        !layerCount) {
+        if (error && !*error) *error = RCError(228,
+            @"SpringBoard returned no view sublayers");
+        return NO;
+    }
+
+    uint64_t glassLayers = 0;
+    if (!RC_GLASS_MSG(allLayers, "filteredArrayUsingPredicate:", 1,
+                      glassPredicate, 0, 0, 0, &glassLayers) ||
+        !glassLayers) {
+        if (error && !*error) *error = RCError(228,
+            @"glassBackground layer lookup failed");
+        return NO;
+    }
+    uint64_t glassLayerCount = 0;
+    if (!RC_GLASS_MSG(glassLayers, "count", 0, 0, 0, 0, 0,
+                      &glassLayerCount)) return NO;
+
+    uint64_t casdfLayers = 0, casdfLayerCount = 0;
+    if (casdfPredicate) {
+        if (!RC_GLASS_MSG(allLayers, "filteredArrayUsingPredicate:", 1,
+                          casdfPredicate, 0, 0, 0, &casdfLayers) ||
+            !casdfLayers) {
+            if (error && !*error) *error = RCError(228,
+                @"CASDFLayer lookup failed");
+            return NO;
+        }
+        if (!RC_GLASS_MSG(casdfLayers, "count", 0, 0, 0, 0, 0,
+                          &casdfLayerCount)) return NO;
+    }
+
+    unsigned touchedLayers = 0, replacedFilters = 0;
+    for (uint64_t layerIndex = 0; layerIndex < glassLayerCount;
+         ++layerIndex) {
+        uint64_t layer = 0;
+        if (!RC_GLASS_MSG(glassLayers, "objectAtIndex:", 1, layerIndex, 0, 0,
+                          0, &layer)) return NO;
+        if (!layer) continue;
+        uint64_t filters = 0;
+        if (!RC_GLASS_MSG(layer, "filters", 0, 0, 0, 0, 0,
+                          &filters)) return NO;
+        if (!filters) continue;
+        uint64_t filterCount = 0;
+        if (!RC_GLASS_MSG(filters, "count", 0, 0, 0, 0, 0,
+                          &filterCount)) return NO;
+        if (!filterCount) continue;
+        uint64_t mutableFilters = 0;
+        if (!RC_GLASS_MSG(filters, "mutableCopy", 0, 0, 0, 0, 0,
+                          &mutableFilters)) return NO;
+        if (!mutableFilters) continue;
+        BOOL changed = NO;
+        for (uint64_t filterIndex = 0; filterIndex < filterCount;
+             ++filterIndex) {
+            uint64_t filter = 0;
+            if (!RC_GLASS_MSG(filters, "objectAtIndex:", 1, filterIndex, 0, 0,
+                              0, &filter)) return NO;
+            if (!filter) continue;
+            uint64_t filterName = 0;
+            if (!RC_GLASS_MSG(filter, "name", 0, 0, 0, 0, 0,
+                              &filterName)) return NO;
+            if (!filterName) continue;
+            uint64_t equalName = 0;
+            if (!RC_GLASS_MSG(filterName, "isEqualToString:", 1, glassName, 0,
+                              0, 0, &equalName)) return NO;
+            if (!(equalName & 0xff)) continue;
+            uint64_t filterCopy = 0;
+            if (!RC_GLASS_MSG(filter, "mutableCopy", 0, 0, 0, 0, 0,
+                              &filterCopy)) return NO;
+            if (!filterCopy) {
+                if (error && !*error) *error = RCError(229,
+                    @"glassBackground filter copy failed");
+                return NO;
             }
-        }
-        if (options->setParallax) {
-            uint64_t supported = 0;
-            if (!RCDuoRemoteMessage(
-                    signer, targetThread, targetOriginalOptions,
-                    exceptionPort, pending, pendingActive, objcMsgSend, view,
-                    "respondsToSelector:", 1, parallaxSetterSelector, 0, 0, 0,
-                    &supported, logger, error)) return NO;
-            if (supported & 0xff) {
-                if (!RCDuoRemoteMessage(
-                        signer, targetThread, targetOriginalOptions,
-                        exceptionPort, pending, pendingActive, objcMsgSend, view,
-                        "setValue:forKey:", 2, parallaxValue, parallaxKey, 0, 0,
-                        NULL, logger, error)) return NO;
-                ++parallaxApplied;
-            } else {
-                RCLog(logger,
-                    @"RC DUO WALLPAPER parallax_unsupported variant=%llu view=0x%016llx",
-                    variant, view);
+            for (unsigned keyIndex = 0;
+                 keyIndex < sizeof(filterKeys) / sizeof(filterKeys[0]);
+                 ++keyIndex) {
+                BOOL shouldSet = keyIndex < 7 ? removeRing : removeHighlights;
+                if (!shouldSet) continue;
+                if (!RC_GLASS_MSG(filterCopy, "setValue:forKey:", 2,
+                                  numberZero, filterKeyObjects[keyIndex], 0, 0,
+                                  NULL)) return NO;
             }
+            if (!RC_GLASS_MSG(mutableFilters,
+                              "replaceObjectAtIndex:withObject:", 2,
+                              filterIndex, filterCopy, 0, 0, NULL)) return NO;
+            changed = YES;
+            ++replacedFilters;
         }
-    }
-
-    if (!appliedViews) {
-        if (error) *error = RCError(199,
-            @"no PBUIWallpaperView instances were available in SpringBoard");
-        return NO;
-    }
-    if (options->setZoom && !zoomApplied) {
-        if (error) *error = RCError(200,
-            @"wallpaper views did not expose zoomFactor");
-        return NO;
-    }
-    if (options->setParallax && !parallaxApplied) {
-        if (error) *error = RCError(201,
-            @"wallpaper views did not expose parallaxEnabled");
-        return NO;
+        if (changed) {
+            if (!RC_GLASS_MSG(layer, "setFilters:", 1, mutableFilters,
+                              0, 0, 0, NULL)) return NO;
+            ++touchedLayers;
+        }
     }
     if (progress) progress(2);
+
+    unsigned scannedCasdf = 0, keyFillLayers = 0, glassHighlightLayers = 0;
+    unsigned shadowLayers = 0;
+    for (uint64_t layerIndex = 0; layerIndex < casdfLayerCount;
+         ++layerIndex) {
+        uint64_t layer = 0;
+        if (!RC_GLASS_MSG(casdfLayers, "objectAtIndex:", 1, layerIndex, 0, 0,
+                          0, &layer)) return NO;
+        if (!layer) continue;
+        uint64_t effect = 0;
+        if (!RC_GLASS_MSG(layer, "effect", 0, 0, 0, 0, 0,
+                          &effect)) return NO;
+        if (!effect) continue;
+        ++scannedCasdf;
+
+        if (removeHighlights && keyFillClass) {
+            uint64_t isKeyFill = 0;
+            if (!RC_GLASS_MSG(effect, "isKindOfClass:", 1, keyFillClass, 0, 0,
+                              0, &isKeyFill)) return NO;
+            if (isKeyFill & 0xff) {
+                uint64_t copiedEffect = 0;
+                if (!RC_GLASS_MSG(effect, "copy", 0, 0, 0, 0, 0,
+                                  &copiedEffect)) return NO;
+                if (!copiedEffect) {
+                    if (error && !*error) *error = RCError(230,
+                        @"CASDFKeyFillHighlightEffect copy failed");
+                    return NO;
+                }
+                if (!RC_GLASS_MSG(copiedEffect, "setValue:forKey:", 2,
+                                  numberZero, effectKeyObjects[0], 0, 0,
+                                  NULL) ||
+                    !RC_GLASS_MSG(copiedEffect, "setValue:forKey:", 2,
+                                  numberZero, effectKeyObjects[1], 0, 0,
+                                  NULL) ||
+                    !RC_GLASS_MSG(layer, "setEffect:", 1, copiedEffect, 0, 0,
+                                  0, NULL)) return NO;
+                ++keyFillLayers;
+                continue;
+            }
+        }
+        if (removeHighlights && glassHighlightClass) {
+            uint64_t isGlassHighlight = 0;
+            if (!RC_GLASS_MSG(effect, "isKindOfClass:", 1, glassHighlightClass,
+                              0, 0, 0, &isGlassHighlight)) return NO;
+            if (isGlassHighlight & 0xff) {
+                uint64_t copiedEffect = 0;
+                if (!RC_GLASS_MSG(effect, "copy", 0, 0, 0, 0, 0,
+                                  &copiedEffect)) return NO;
+                if (!copiedEffect) {
+                    if (error && !*error) *error = RCError(230,
+                        @"CASDFGlassHighlightEffect copy failed");
+                    return NO;
+                }
+                if (!RC_GLASS_MSG(copiedEffect, "setValue:forKey:", 2,
+                                  numberZero, effectKeyObjects[2], 0, 0,
+                                  NULL) ||
+                    !RC_GLASS_MSG(layer, "setEffect:", 1, copiedEffect, 0, 0,
+                                  0, NULL)) return NO;
+                ++glassHighlightLayers;
+                continue;
+            }
+        }
+        if (removeRing && shadowEffectClass) {
+            uint64_t isShadow = 0;
+            if (!RC_GLASS_MSG(effect, "isKindOfClass:", 1, shadowEffectClass,
+                              0, 0, 0, &isShadow)) return NO;
+            if (isShadow & 0xff) {
+                if (!RC_GLASS_MSG(layer, "setEffect:", 1, 0, 0, 0, 0,
+                                  NULL)) return NO;
+                ++shadowLayers;
+            }
+        }
+    }
+
+    if (!replacedFilters && !keyFillLayers && !glassHighlightLayers &&
+        !shadowLayers) {
+        if (error && !*error) *error = RCError(231,
+            @"no Liquid Glass shadow or highlight passes were available in SpringBoard");
+        return NO;
+    }
     RCLog(logger,
-        @"RC DUO WALLPAPER PASS applied_views=%u missing_views=%u zoom=%d(%.3f) parallax=%d(%d)",
-        appliedViews, missingViews, options->setZoom ? 1 : 0, zoomFactor,
-        options->setParallax ? 1 : 0, options->parallaxEnabled ? 1 : 0);
+        @"RC DUO GLASS PASS windows=%u view_layers=%llu glass_layers=%llu glass_filters=%u touched_layers=%u casdf_layers=%llu casdf_scanned=%u keyfill=%u glass_highlight=%u shadow=%u ring=%d highlights=%d",
+        scannedWindows, layerCount, glassLayerCount, replacedFilters,
+        touchedLayers, casdfLayerCount, scannedCasdf, keyFillLayers,
+        glassHighlightLayers, shadowLayers, removeRing ? 1 : 0,
+        removeHighlights ? 1 : 0);
     if (progress) progress(3);
+#undef RC_GLASS_MSG
     return YES;
 }
 
@@ -3058,18 +3336,20 @@ static BOOL RCDuoEnableNoPtrauthThreadState(
 }
 
 static BOOL RCRunDuoRemoteCall(const RCDuoAnimSpeedOptions *animOptions,
-                               const RCDuoWallpaperOptions *wallpaperOptions,
+                               const RCDuoWallpaperZoomOptions *wallpaperZoomOptions,
+                               const RCDuoGlassCleanupOptions *glassOptions,
                                void (^progress)(NSInteger),
                                krw_log_block_t logger, NSError **error) {
     static const char *const requestedTargetName = "SpringBoard";
-    if ((!animOptions && !wallpaperOptions) ||
-        (animOptions && wallpaperOptions)) {
+    NSUInteger actionCount = (animOptions ? 1 : 0) +
+        (wallpaperZoomOptions ? 1 : 0) + (glassOptions ? 1 : 0);
+    if (actionCount != 1) {
         if (error) *error = RCError(202,
             @"Duo RemoteCall requires exactly one action");
         return NO;
     }
-    NSString *actionName =
-        animOptions ? @"animation-settings" : @"wallpaper-scale";
+    NSString *actionName = animOptions ? @"animation-settings" :
+        (wallpaperZoomOptions ? @"wallpaper-zoom" : @"glass-cleanup");
     if (!krw_duo_remotecall_milestone_is_supported()) {
         if (error) *error = RCError(1,
             @"RemoteCall milestone requires an exact supported x1 build");
@@ -3670,11 +3950,16 @@ static BOOL RCRunDuoRemoteCall(const RCDuoAnimSpeedOptions *animOptions,
                 &pacSigner, targetThread, targetOriginalOptions,
                 exceptionPort, &returnException, &pendingActive,
                 animOptions, progress, logger, &operationError);
-        } else {
-            actionPassed = RCDuoApplyWallpaperScale(
+        } else if (wallpaperZoomOptions) {
+            actionPassed = RCDuoApplyWallpaperZoom(
                 &pacSigner, targetThread, targetOriginalOptions,
                 exceptionPort, &returnException, &pendingActive,
-                wallpaperOptions, progress, logger, &operationError);
+                wallpaperZoomOptions, progress, logger, &operationError);
+        } else {
+            actionPassed = RCDuoApplyGlassCleanup(
+                &pacSigner, targetThread, targetOriginalOptions,
+                exceptionPort, &returnException, &pendingActive,
+                glassOptions, progress, logger, &operationError);
         }
     } else if (!operationError) {
         operationError = RCError(46, [NSString stringWithFormat:
@@ -3942,17 +4227,24 @@ BOOL krw_duo_apply_animation_speed(
         .closeSpeed = closeSpeed,
         .syncHome = syncHome,
     };
-    return RCRunDuoRemoteCall(&options, NULL, progress, logger, error);
+    return RCRunDuoRemoteCall(&options, NULL, NULL, progress, logger, error);
 }
 
-BOOL krw_duo_apply_wallpaper_scale(
-    BOOL setZoom, double zoomFactor, BOOL setParallax, BOOL parallaxEnabled,
+BOOL krw_duo_apply_wallpaper_zoom(
+    BOOL enabled,
     void (^progress)(NSInteger), krw_log_block_t logger, NSError **error) {
-    RCDuoWallpaperOptions options = {
-        .setZoom = setZoom,
-        .zoomFactor = zoomFactor,
-        .setParallax = setParallax,
-        .parallaxEnabled = parallaxEnabled,
+    RCDuoWallpaperZoomOptions options = {
+        .enabled = enabled,
     };
-    return RCRunDuoRemoteCall(NULL, &options, progress, logger, error);
+    return RCRunDuoRemoteCall(NULL, &options, NULL, progress, logger, error);
+}
+
+BOOL krw_duo_apply_glass_cleanup(
+    BOOL removeRingShadow, BOOL removeHighlights,
+    void (^progress)(NSInteger), krw_log_block_t logger, NSError **error) {
+    RCDuoGlassCleanupOptions options = {
+        .removeRingShadow = removeRingShadow,
+        .removeHighlights = removeHighlights,
+    };
+    return RCRunDuoRemoteCall(NULL, NULL, &options, progress, logger, error);
 }

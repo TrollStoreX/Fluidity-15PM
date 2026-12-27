@@ -28,10 +28,18 @@ FOUNDATION_EXPORT BOOL krw_duo_apply_animation_speed(
     krw_log_block_t _Nullable logger,
     NSError **error);
 
-/// Applies SpringBoard's Home and Lock Screen wallpaper view zoom and parallax
-/// settings through RemoteCall without respring.
-FOUNDATION_EXPORT BOOL krw_duo_apply_wallpaper_scale(
-    BOOL setZoom, double zoomFactor, BOOL setParallax, BOOL parallaxEnabled,
+/// Restores or disables the wallpaper zoom shown while opening and closing apps
+/// by editing SpringBoard's live SBFluidSwitcherAnimationSettings.
+FOUNDATION_EXPORT BOOL krw_duo_apply_wallpaper_zoom(
+    BOOL enabled,
+    void (^ _Nullable progress)(NSInteger stage),
+    krw_log_block_t _Nullable logger,
+    NSError **error);
+
+/// Removes the dark rim shadow from SpringBoard glass layers and zeroes the
+/// SDF key/fill and glass highlight passes through RemoteCall.
+FOUNDATION_EXPORT BOOL krw_duo_apply_glass_cleanup(
+    BOOL removeRingShadow, BOOL removeHighlights,
     void (^ _Nullable progress)(NSInteger stage),
     krw_log_block_t _Nullable logger,
     NSError **error);

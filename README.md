@@ -1,17 +1,18 @@
 # Fluidity
 
 Fluidity is a focused iOS app for tuning SpringBoard's app open/close animation
-speed and wallpaper scale live. It uses the Terminus kernel exploit.
+speed, transition wallpaper zoom and Liquid Glass rim/highlight cleanup live. It
+uses the Terminus kernel exploit.
 
-> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入壁纸缩放控制。**
-> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live wallpaper scale controls.**
+> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放与液态玻璃清理。**
+> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom and Liquid Glass cleanup.**
 >
 > 未签名 IPA：[latest release](https://github.com/yc2334756386-tech/Fluidity-15PM/releases/latest/download/Fluidity-unsigned.ipa)
 
 ## Supported devices
 
-Animation speed and wallpaper scale controls are available only on the exact
-device/build pairs with a verified offset table:
+Animation speed, wallpaper zoom and Liquid Glass cleanup controls are available
+only on the exact device/build pairs with a verified offset table:
 
 | Device | iOS version | Build |
 | --- | --- | --- |
@@ -28,21 +29,27 @@ resolved from the live kernel at runtime.
 1. Build and install `Fluidity.xcodeproj`, or install the latest unsigned IPA
    from the download link above.
 2. Choose the open and close animation speeds (`1.00x` is stock; lower values
-   are slower and smoother, higher values are faster).
-3. Tap **Apply to SpringBoard**.
-4. Use the **Wallpaper Scale** slider (`0.50x`–`1.50x`; `1.00x` is stock) and
-   optionally toggle **Enable Parallax**, then tap **Apply Wallpaper Scale**.
+   are slower and smoother, higher values are faster) and tap **应用动画速度**.
+3. Toggle app open/close wallpaper zoom and tap **应用切换壁纸缩放**. Enabled
+   restores the legacy `1.20x` transition zoom; disabled uses the current
+   `1.00x` default.
+4. Choose whether to remove the dark rim (ring shadow), highlights, or both,
+   then tap **液态玻璃清理**.
 5. A log is written to `Documents/Fluidity.log` and can be viewed from the
    status section in the app.
 
 Fluidity resolves KASLR, initializes the kernel read/write primitive, connects
 to its in-process foreground worker, and uses RemoteCall to divide SpringBoard's
 live `SBFluidSwitcherAnimationSettings` response values by the chosen speed. The
-wallpaper controls set the live `PBUIWallpaperView` zoom factor and parallax
-setting for the Home and Lock Screen views. No respring is required.
+wallpaper zoom control edits the live `SBFluidSwitcherAnimationSettings`
+`wallpaperScaleInApplication` value. Liquid Glass cleanup walks SpringBoard's
+live view/layer tree, rewrites the `glassBackground` CAFilter ring/shadow and
+key/fill highlight inputs, and zeroes the SDF highlight effect layers. No
+respring is required.
 
-Settings are applied live for the current SpringBoard session. If an apply
-fails, reboot before retrying.
+Settings are applied live for the current SpringBoard session. Glass layers may
+be rebuilt by SpringBoard, so re-apply after UI changes. If an apply fails,
+reboot before retrying. The app interface is localized to Simplified Chinese.
 
 ## Building
 
@@ -62,7 +69,7 @@ resolves to the latest `Fluidity-unsigned.ipa`.
 
 - `Fluidity/FluidityApp.swift`, `ContentView.swift` — SwiftUI interface
 - `Fluidity/FluidityRun.m`, `bridging_header.h` — apply pipeline and UI phases
-- `Fluidity/remotecall/duo_milestone.{h,m}` — RemoteCall core, animation-speed and wallpaper-scale logic
+- `Fluidity/remotecall/duo_milestone.{h,m}` — RemoteCall core, animation-speed, wallpaper-zoom and Liquid Glass cleanup logic
 - `Fluidity/remotecall/duo_worker_io.{h,m}` — authenticated worker I/O
 - `Fluidity/remotecall/offsets_24a94425.h` — exact x1 target layouts
 - `sources/krw`, `sources/kaslr` — Terminus kernel read/write and KASLR recovery
