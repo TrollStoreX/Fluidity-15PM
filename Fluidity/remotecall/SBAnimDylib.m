@@ -1,14 +1,20 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <stdlib.h>
+#import <string.h>
 
 static IMP RCDuoSBGenieDidMoveOriginal = NULL;
 static BOOL RCDuoSBGenieHookInstalled = NO;
 
 static void RCDuoSBGenieDidMoveToParentModifier(id self, SEL _cmd, id parent) {
-    SEL setter = sel_registerName("setGenieDisabled:");
-    if ([self respondsToSelector:setter]) {
-        ((void (*)(id, SEL, BOOL))objc_msgSend)(self, setter, YES);
+    const char *flag = getenv("RCDUO_SB_GENIE_DISABLED");
+    BOOL disableGenie = (!flag || strcmp(flag, "0") != 0);
+    if (disableGenie) {
+        SEL setter = sel_registerName("setGenieDisabled:");
+        if ([self respondsToSelector:setter]) {
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(self, setter, YES);
+        }
     }
     if (RCDuoSBGenieDidMoveOriginal) {
         ((void (*)(id, SEL, id))RCDuoSBGenieDidMoveOriginal)(

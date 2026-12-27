@@ -76,7 +76,8 @@ static BOOL RunAnimationSpeed(BOOL enabled, double openSpeed,
     return passed;
 }
 
-static BOOL RunWallpaperZoom(BOOL enabled, void (^report)(FluidityPhase))
+static BOOL RunWallpaperZoom(BOOL enabled, BOOL ios18AppAnimation,
+                             void (^report)(FluidityPhase))
 {
     RCDuoWorkerIOPrepareLocalToken();
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -88,7 +89,7 @@ static BOOL RunWallpaperZoom(BOOL enabled, void (^report)(FluidityPhase))
     BOOL connected = RCDuoWorkerIOConnect(&io, NULL, &error);
     BOOL attached = connected && krw_duo_attach_worker_io(&io, &error);
     BOOL passed = attached && krw_duo_apply_wallpaper_zoom(
-        enabled,
+        enabled, ios18AppAnimation,
         ^(NSInteger stage) {
             ReportRemoteCallStage(report, stage);
         }, ^(NSString *line) {
@@ -186,7 +187,7 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
     });
 }
 
-void FluidityApplyWallpaperZoom(BOOL enabled,
+void FluidityApplyWallpaperZoom(BOOL enabled, BOOL ios18AppAnimation,
                                 void (^phase)(FluidityPhase))
 {
     void (^report)(FluidityPhase) = [phase copy];
@@ -198,8 +199,8 @@ void FluidityApplyWallpaperZoom(BOOL enabled,
         }
 
         FluidityLog([NSString stringWithFormat:
-            @"requested wallpaper zoom enabled=%d",
-            enabled ? 1 : 0]);
+            @"requested wallpaper zoom enabled=%d ios18_animation=%d",
+            enabled ? 1 : 0, ios18AppAnimation ? 1 : 0]);
         report(FluidityPhaseKASLR);
         int status = krw_init(^(NSString *line) {
             FluidityLog(line);
@@ -220,7 +221,7 @@ void FluidityApplyWallpaperZoom(BOOL enabled,
             @"krw ready slide=%#llx base=%#llx",
             info.kernelSlide, info.kernelBase]);
 
-        BOOL passed = RunWallpaperZoom(enabled, report);
+        BOOL passed = RunWallpaperZoom(enabled, ios18AppAnimation, report);
         report(passed ? FluidityPhaseDone : FluidityPhaseFailed);
     });
 }

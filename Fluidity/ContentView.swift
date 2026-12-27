@@ -19,6 +19,7 @@ struct ContentView: View {
     @AppStorage("animCloseSpeed") private var closeSpeed = 0.70
     @AppStorage("animSyncHome") private var syncHome = true
     @AppStorage("appWallpaperZoomEnabled") private var wallpaperZoomEnabled = true
+    @AppStorage("ios18AppAnimation") private var ios18AppAnimationEnabled = true
     @AppStorage("glassRemoveRingShadow") private var removeGlassRingShadow = true
     @AppStorage("glassRemoveHighlights") private var removeGlassHighlights = true
     @AppStorage("notificationIconFlyInDisabled") private var disableNotificationIconFlyIn = false
@@ -91,9 +92,9 @@ struct ContentView: View {
         case .exploit:
             return "正在执行漏洞利用…"
         case .find:
-            return "正在查找壁纸缩放设置…"
+            return "正在查找动画设置…"
         case .remote, .remote2:
-            return "正在应用壁纸缩放…"
+            return "正在应用 App 动画…"
         case .remote3:
             return "正在完成…"
         default:
@@ -105,7 +106,7 @@ struct ContentView: View {
         if isWallpaperRunning { return wallpaperProgressTitle }
         if wallpaperPhase == .failed { return "重试" }
         if wallpaperPhase == .done { return "再次应用" }
-        return "应用壁纸缩放"
+        return "应用 App 动画"
     }
 
     private var wallpaperStatusText: String {
@@ -242,6 +243,10 @@ struct ContentView: View {
             }
 
             Section {
+                Toggle("启用 iOS 18 打开/关闭 App 动画",
+                       isOn: $ios18AppAnimationEnabled)
+                    .disabled(isBusy)
+
                 Toggle("打开/关闭应用时启用壁纸缩放", isOn: $wallpaperZoomEnabled)
                     .disabled(isBusy)
 
@@ -270,9 +275,9 @@ struct ContentView: View {
                     }
                 }
             } header: {
-                Text("应用切换壁纸缩放")
+                Text("打开/关闭 App 动画")
             } footer: {
-                Text("开启：恢复打开/关闭应用时的壁纸缩放（1.20×）。关闭：使用当前 iOS 版本默认的无缩放值（1.00×）。仅影响打开/关闭应用时的壁纸缩放，不改变主屏幕或锁屏静态壁纸的大小。\n通过 RemoteCall 实时应用到 SpringBoard，无需注销重启。")
+                Text("iOS 18 动画：关闭 iOS 26 的 Genie 转场，恢复 iOS 18 风格的全屏缩放动画。壁纸缩放：恢复打开/关闭应用时的 1.20× 缩放。两项可独立开关。\n通过 RemoteCall 实时应用到 SpringBoard，无需注销重启；关闭 iOS 18 动画后再次应用，新的打开/关闭动画会立即恢复默认转场。")
             }
 
             Section {
@@ -384,6 +389,9 @@ struct ContentView: View {
         if let text = value(after: "--wallpaper-enabled=") {
             wallpaperZoomEnabled = (text as NSString).boolValue
         }
+        if let text = value(after: "--ios18-anim=") {
+            ios18AppAnimationEnabled = (text as NSString).boolValue
+        }
         if let text = value(after: "--glass-ring=") {
             removeGlassRingShadow = (text as NSString).boolValue
         }
@@ -442,7 +450,8 @@ struct ContentView: View {
         wallpaperPhase = .kaslr
         showLog = false
         UIApplication.shared.isIdleTimerDisabled = true
-        FluidityApplyWallpaperZoom(wallpaperZoomEnabled) { newPhase in
+        FluidityApplyWallpaperZoom(wallpaperZoomEnabled,
+                                   ios18AppAnimationEnabled) { newPhase in
             DispatchQueue.main.async {
                 finishWallpaperPhase(newPhase)
             }

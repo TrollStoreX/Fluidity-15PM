@@ -4,7 +4,7 @@ Fluidity is a focused iOS app for tuning SpringBoard's app open/close animation
 speed, transition wallpaper zoom, and the experimental Control Center
 background-sink/button-fade animation live. It uses the Terminus kernel exploit.
 
-> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放与控制中心背景下沉/按钮渐变动画（实验性）。**
+> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入 iOS 18 打开/关闭 App 动画、应用切换壁纸缩放与控制中心背景下沉/按钮渐变动画（实验性）。**
 > **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom and an experimental Control Center background-sink/button-fade animation.**
 >
 > 未签名 IPA：[latest release](https://github.com/yc2334756386-tech/Fluidity-15PM/releases/latest/download/Fluidity-unsigned.ipa)
@@ -30,9 +30,12 @@ resolved from the live kernel at runtime.
    from the download link above.
 2. Choose the open and close animation speeds (`1.00x` is stock; lower values
    are slower and smoother, higher values are faster) and tap **应用动画速度**.
-3. Toggle app open/close wallpaper zoom and tap **应用切换壁纸缩放**. Enabled
-   restores the legacy `1.20x` transition zoom; disabled uses the current
-   `1.00x` default.
+3. In **打开/关闭 App 动画**, toggle **启用 iOS 18 打开/关闭 App 动画**
+   and/or **打开/关闭应用时启用壁纸缩放**, then tap **应用 App 动画**.
+   The first control disables the Genie transition and restores the iOS 18
+   full-screen zoom path; the second restores the legacy `1.20x` transition
+   zoom (disabled uses the current `1.00x` default). Both switches are
+   independent and apply live.
 4. Enable **开启控制中心背景下沉与按钮渐变动画** and tap
    **应用控制中心动画**. The Liquid Glass and Notification Center controls were
    removed from the app UI.
@@ -74,10 +77,6 @@ code into replayd:
   for system recordings (sessionType 5), so a settings-only cap has no effect.
 - **iOS 18-style pull-down UI (Control Center and Notification Center):** the
   old UI classes are gone and ControlCenterUI has no style switch.
-- **iOS 18 lock-screen-to-home animation:** the SpringBoard dylib hook disables
-  the Genie transition before `didMoveToParentModifier:`, so the classic
-  full-screen-to-home zoom path is used.
-
 ## Building
 
 - Open `Fluidity.xcodeproj` in Xcode and set your development team.

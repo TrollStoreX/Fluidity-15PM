@@ -132,7 +132,8 @@ jobs:
           - SpringBoard app open/close animation speed controls
           - App open/close wallpaper zoom toggle (1.20x legacy restore, 1.00x current default; dual icon/home zoom modifier override)
           - Control Center background-sink and button-fade animation (experimental; status-bar provider, provider view/metrics linked to the main controller; global transition/primary hooks disabled)
-          - iOS 18 app open/close animation: SpringBoard dylib hook disables the Genie transition and uses the classic zoom path
+          - iOS 18 app open/close animation toggle: SpringBoard dylib hook disables the Genie transition and uses the classic zoom path
+          - Independent iOS 18 animation and wallpaper zoom switches; toggling off updates the SpringBoard dylib live
           - Removed the old MTMaterialView zoom/alpha setters that froze SpringBoard
           - Removed Liquid Glass and Notification Center controls from the app UI
           - Fixed app-open wallpaper zoom (dual modifier override) and expanded Liquid Glass cleanup to the full window layer tree

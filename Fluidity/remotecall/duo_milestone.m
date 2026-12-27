@@ -2255,6 +2255,7 @@ typedef struct {
 
 typedef struct {
     BOOL enabled;
+    BOOL ios18AppAnimation;
 } RCDuoWallpaperZoomOptions;
 
 typedef struct {
@@ -2763,6 +2764,64 @@ static BOOL RCDuoApplyAnimationSpeed(
     return YES;
 }
 
+static BOOL RCDuoSetTargetEnvironment(
+    RCDuoPACSigner *signer, uint64_t targetThread,
+    uint64_t targetOriginalOptions, mach_port_t exceptionPort,
+    RCDuoExceptionMessage *pending, BOOL *pendingActive,
+    uint64_t mallocFn, uint64_t setjmpFn, const char *name,
+    const char *value, krw_log_block_t logger, NSError **error) {
+    uint64_t setenvFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "setenv");
+    if (!setenvFn) {
+        if (error && !*error) *error = RCError(219,
+            @"setenv is unavailable in the target");
+        return NO;
+    }
+
+    size_t nameLength = strlen(name) + 1;
+    size_t valueLength = strlen(value) + 1;
+    uint64_t nameBuffer = 0;
+    uint64_t valueBuffer = 0;
+    uint64_t mallocArgs[1] = { nameLength };
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, mallocFn, mallocArgs, 1, NULL, 0,
+            &nameBuffer, logger, error, @"sb-env-name-buffer") || !nameBuffer) {
+        return NO;
+    }
+    mallocArgs[0] = valueLength;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, mallocFn, mallocArgs, 1, NULL, 0,
+            &valueBuffer, logger, error, @"sb-env-value-buffer") || !valueBuffer) {
+        return NO;
+    }
+    if (!RCDuoWriteTargetBytes(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, setjmpFn, nameBuffer, name, nameLength,
+            logger, error, @"sb-env-name-write") ||
+        !RCDuoWriteTargetBytes(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, setjmpFn, valueBuffer, value, valueLength,
+            logger, error, @"sb-env-value-write")) {
+        return NO;
+    }
+
+    uint64_t setenvArgs[3] = { nameBuffer, valueBuffer, 1 };
+    uint64_t setenvResult = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, setenvFn, setenvArgs, 3, NULL, 0,
+            &setenvResult, logger, error, @"sb-env-setenv") ||
+        setenvResult != 0) {
+        if (error && !*error) *error = RCError(219,
+            @"failed to set SpringBoard environment");
+        return NO;
+    }
+    RCLog(logger, @"RC DUO SB_DYLIB env=%@=%@", [NSString stringWithUTF8String:name],
+          [NSString stringWithUTF8String:value]);
+    return YES;
+}
+
 static BOOL RCDuoLoadAnimationDylib(
     RCDuoPACSigner *signer, uint64_t targetThread,
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
@@ -3094,13 +3153,27 @@ static BOOL RCDuoApplyWallpaperZoom(
         options->enabled ? 1 : 0, zoomScale, targetClass2, oldImp2,
         sourceImp);
     NSError *dylibError = nil;
-    if (!RCDuoLoadAnimationDylib(
+    BOOL dylibLoaded = RCDuoLoadAnimationDylib(
             signer, targetThread, targetOriginalOptions, exceptionPort,
             pending, pendingActive, mallocFn, setjmpFn, @"SBAnim.dylib",
-            @"SB_DYLIB", logger, &dylibError)) {
+            @"SB_DYLIB", logger, &dylibError);
+    if (!dylibLoaded) {
         RCLog(logger, @"RC DUO WALLPAPER_ZOOM dylib load failed error=%@",
               dylibError.localizedDescription);
+    } else {
+        NSError *envError = nil;
+        if (!RCDuoSetTargetEnvironment(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, mallocFn, setjmpFn,
+                "RCDUO_SB_GENIE_DISABLED",
+                options->ios18AppAnimation ? "1" : "0", logger, &envError)) {
+            RCLog(logger, @"RC DUO WALLPAPER_ZOOM env failed error=%@",
+                  envError.localizedDescription);
+        }
     }
+    RCLog(logger,
+        @"RC DUO WALLPAPER_ZOOM ios18_animation=%d dylib_loaded=%d",
+        options->ios18AppAnimation ? 1 : 0, dylibLoaded ? 1 : 0);
     if (progress) progress(3);
 #undef RC_ZOOM_MSG
     return YES;
@@ -5220,10 +5293,11 @@ BOOL krw_duo_apply_animation_speed(
 }
 
 BOOL krw_duo_apply_wallpaper_zoom(
-    BOOL enabled,
+    BOOL enabled, BOOL ios18AppAnimation,
     void (^progress)(NSInteger), krw_log_block_t logger, NSError **error) {
     RCDuoWallpaperZoomOptions options = {
         .enabled = enabled,
+        .ios18AppAnimation = ios18AppAnimation,
     };
     return RCRunDuoRemoteCall(NULL, &options, NULL, progress, logger, error);
 }

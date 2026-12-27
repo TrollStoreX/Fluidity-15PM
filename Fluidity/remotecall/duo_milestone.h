@@ -29,9 +29,10 @@ FOUNDATION_EXPORT BOOL krw_duo_apply_animation_speed(
     NSError **error);
 
 /// Restores or disables the wallpaper zoom shown while opening and closing apps
-/// by editing SpringBoard's live SBFluidSwitcherAnimationSettings.
+/// and optionally restores the iOS 18 full-screen zoom animation by disabling
+/// SpringBoard's Genie transition.
 FOUNDATION_EXPORT BOOL krw_duo_apply_wallpaper_zoom(
-    BOOL enabled,
+    BOOL enabled, BOOL ios18AppAnimation,
     void (^ _Nullable progress)(NSInteger stage),
     krw_log_block_t _Nullable logger,
     NSError **error);
