@@ -3654,29 +3654,33 @@ static void RCDuoApplyControlCenterAnimations(
     }
 
     uint64_t activeProvider = providerReplaced ? newProvider : currentProvider;
-    uint64_t providerBackground = 0;
-    BOOL backgroundSet = NO;
+    uint64_t providerView = 0;
+    uint64_t providerMetrics = 0;
     if (activeProvider) {
         RC_CC_MSG(activeProvider, "valueForKey:", 1,
-            keys[5], 0, 0, 0, &providerBackground);
-        if (!providerBackground && mainVC) {
-            uint64_t mainBackground = 0;
+            keys[3], 0, 0, 0, &providerView);
+        if (!providerView && mainVC) {
+            RC_CC_MSG(activeProvider, "setValue:forKey:", 2,
+                mainVC, keys[3], 0, 0, NULL);
+            RC_CC_MSG(activeProvider, "valueForKey:", 1,
+                keys[3], 0, 0, 0, &providerView);
+        }
+        RC_CC_MSG(activeProvider, "valueForKey:", 1,
+            keys[4], 0, 0, 0, &providerMetrics);
+        if (!providerMetrics && mainVC) {
+            RC_CC_MSG(activeProvider, "setValue:forKey:", 2,
+                mainVC, keys[4], 0, 0, NULL);
+            RC_CC_MSG(activeProvider, "valueForKey:", 1,
+                keys[4], 0, 0, 0, &providerMetrics);
+        }
+    }
+    uint64_t mainBackground = 0;
+    if (mainVC) {
+        RC_CC_MSG(mainVC, "valueForKey:", 1,
+            keys[5], 0, 0, 0, &mainBackground);
+        if (!mainBackground) {
             RC_CC_MSG(mainVC, "valueForKey:", 1,
                 keys[0], 0, 0, 0, &mainBackground);
-            if (!mainBackground) {
-                RC_CC_MSG(mainVC, "overlayBackgroundView", 0,
-                    0, 0, 0, 0, &mainBackground);
-            }
-            if (mainBackground) {
-                RC_CC_MSG(activeProvider, "setValue:forKey:", 2,
-                    mainBackground, keys[5], 0, 0, NULL);
-                uint64_t verifiedBackground = 0;
-                RC_CC_MSG(activeProvider, "valueForKey:", 1,
-                    keys[5], 0, 0, 0, &verifiedBackground);
-                providerBackground = verifiedBackground;
-                backgroundSet =
-                    (verifiedBackground == mainBackground) ? YES : NO;
-            }
         }
     }
 
@@ -3684,17 +3688,19 @@ static void RCDuoApplyControlCenterAnimations(
      * The status-bar provider is the Control Center provider; the main VC
      * already invokes both its primary and secondary batches. Global
      * transition/primary hooks duplicated those batches and disturbed the
-     * status bar, so they are disabled. The background view is linked so the
-     * provider's existing secondary batch can drive the sink and alpha.
+     * status bar, so they are disabled. The provider's viewProvider and
+     * metricsProvider are linked so its existing secondary batch can drive
+     * the sink and alpha. 27.0.1 has no overlayBackgroundView property on the
+     * provider; that property belongs to the main view controller.
      */
 
     RCLog(logger,
-        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d new_provider=0x%016llx init=%d is_status=%d is_slide=%d transition_hook=%d primary_hook=%d provider_bg=0x%016llx bg_set=%d",
+        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d new_provider=0x%016llx init=%d is_status=%d is_slide=%d transition_hook=%d primary_hook=%d provider_view=0x%016llx provider_metrics=0x%016llx main_bg=0x%016llx",
         mainVC, currentProvider, providerReplaced ? 1 : 0,
         newProvider, newProviderInit ? 1 : 0,
         isStatusProvider ? 1 : 0, isSlideProvider ? 1 : 0,
         hookTransition ? 1 : 0, hookPrimary ? 1 : 0,
-        providerBackground, backgroundSet ? 1 : 0);
+        providerView, providerMetrics, mainBackground);
 #undef RC_CC_MSG
 }
 
