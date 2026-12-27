@@ -3,6 +3,11 @@
 Fluidity is a focused iOS app for tuning SpringBoard's app open/close animation
 speed live. It uses the Terminus kernel exploit.
 
+> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配。**  
+> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added.**
+>
+> 未签名 IPA：[`Fluidity-unsigned-animfix.ipa`](Fluidity-unsigned-animfix.ipa) · [GitHub Release](https://github.com/yc2334756386-tech/Fluidity/releases/tag/v1.0-15pm-27.0.1)
+
 ## Supported devices
 
 Animation settings are available only on the exact device/build
