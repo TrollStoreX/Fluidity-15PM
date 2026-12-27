@@ -3338,11 +3338,9 @@ static BOOL RCDuoLoadControlCenterAnimationDylib(
         return NO;
     }
     const char *pathBytes = path.UTF8String;
-    const char *symbol = "RCDuoInstallCCViewHook";
     size_t pathLength = strlen(pathBytes) + 1;
-    size_t symbolLength = strlen(symbol) + 1;
     uint64_t buffer = 0;
-    uint64_t mallocArgs[1] = { pathLength + symbolLength };
+    uint64_t mallocArgs[1] = { pathLength };
     if (!RCDuoRemoteDispatch(
             signer, targetThread, targetOriginalOptions, exceptionPort,
             pending, pendingActive, mallocFn, mallocArgs, 1, NULL, 0,
@@ -3353,17 +3351,12 @@ static BOOL RCDuoLoadControlCenterAnimationDylib(
     if (!RCDuoWriteTargetBytes(
             signer, targetThread, targetOriginalOptions, exceptionPort,
             pending, pendingActive, setjmpFn, buffer, pathBytes, pathLength,
-            logger, error, @"cc-dylib-path") ||
-        !RCDuoWriteTargetBytes(
-            signer, targetThread, targetOriginalOptions, exceptionPort,
-            pending, pendingActive, setjmpFn, buffer + pathLength, symbol,
-            symbolLength, logger, error, @"cc-dylib-symbol")) {
+            logger, error, @"cc-dylib-path")) {
         RCLog(logger, @"RC DUO CC_DYLIB FAIL error=string write");
         return NO;
     }
     uint64_t dlopenFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "dlopen");
-    uint64_t dlsymFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "dlsym");
-    if (!dlopenFn || !dlsymFn) {
+    if (!dlopenFn) {
         RCLog(logger, @"RC DUO CC_DYLIB FAIL error=dlopen symbols");
         return NO;
     }
@@ -3377,28 +3370,9 @@ static BOOL RCDuoLoadControlCenterAnimationDylib(
             handle);
         return NO;
     }
-    uint64_t installFn = 0;
-    uint64_t dlsymArgs[2] = { handle, buffer + pathLength };
-    if (!RCDuoRemoteDispatch(
-            signer, targetThread, targetOriginalOptions, exceptionPort,
-            pending, pendingActive, dlsymFn, dlsymArgs, 2, NULL, 0,
-            &installFn, logger, error, @"cc-dylib-dlsym") || !installFn) {
-        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=dlsym handle=0x%016llx",
-            handle);
-        return NO;
-    }
-    uint64_t installResult = 0;
-    if (!RCDuoRemoteDispatch(
-            signer, targetThread, targetOriginalOptions, exceptionPort,
-            pending, pendingActive, installFn, NULL, 0, NULL, 0,
-            &installResult, logger, error, @"cc-dylib-install")) {
-        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=install");
-        return NO;
-    }
-    RCLog(logger,
-        @"RC DUO CC_DYLIB PASS path=%@ handle=0x%016llx install=0x%016llx result=%llu",
-        path, handle, installFn, installResult);
-    return installResult != 0;
+    RCLog(logger, @"RC DUO CC_DYLIB PASS path=%@ handle=0x%016llx",
+        path, handle);
+    return YES;
 }
 
 static void RCDuoApplyControlCenterAnimations(

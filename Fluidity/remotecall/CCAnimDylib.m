@@ -55,3 +55,8 @@ int RCDuoInstallCCViewHook(void) {
     RCDuoCCViewHookInstalled = YES;
     return 1;
 }
+
+__attribute__((constructor))
+static void RCDuoCCAnimDylibInit(void) {
+    (void)RCDuoInstallCCViewHook();
+}
