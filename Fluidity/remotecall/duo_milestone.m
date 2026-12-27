@@ -3325,6 +3325,82 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
     return YES;
 }
 
+static BOOL RCDuoLoadControlCenterAnimationDylib(
+    RCDuoPACSigner *signer, uint64_t targetThread,
+    uint64_t targetOriginalOptions, mach_port_t exceptionPort,
+    RCDuoExceptionMessage *pending, BOOL *pendingActive,
+    uint64_t mallocFn, uint64_t setjmpFn, krw_log_block_t logger,
+    NSError **error) {
+    NSString *path = [[[NSBundle mainBundle] privateFrameworksPath]
+        stringByAppendingPathComponent:@"CCAnim.dylib"];
+    if (!path || ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=dylib missing path=%@", path);
+        return NO;
+    }
+    const char *pathBytes = path.UTF8String;
+    const char *symbol = "RCDuoInstallCCViewHook";
+    size_t pathLength = strlen(pathBytes) + 1;
+    size_t symbolLength = strlen(symbol) + 1;
+    uint64_t buffer = 0;
+    uint64_t mallocArgs[1] = { pathLength + symbolLength };
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, mallocFn, mallocArgs, 1, NULL, 0,
+            &buffer, logger, error, @"cc-dylib-buffer") || !buffer) {
+        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=buffer allocation");
+        return NO;
+    }
+    if (!RCDuoWriteTargetBytes(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, setjmpFn, buffer, pathBytes, pathLength,
+            logger, error, @"cc-dylib-path") ||
+        !RCDuoWriteTargetBytes(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, setjmpFn, buffer + pathLength, symbol,
+            symbolLength, logger, error, @"cc-dylib-symbol")) {
+        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=string write");
+        return NO;
+    }
+    uint64_t dlopenFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "dlopen");
+    uint64_t dlsymFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "dlsym");
+    if (!dlopenFn || !dlsymFn) {
+        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=dlopen symbols");
+        return NO;
+    }
+    uint64_t handle = 0;
+    uint64_t dlopenArgs[2] = { buffer, RTLD_NOW };
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, dlopenFn, dlopenArgs, 2, NULL, 0,
+            &handle, logger, error, @"cc-dylib-dlopen") || !handle) {
+        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=dlopen handle=0x%016llx",
+            handle);
+        return NO;
+    }
+    uint64_t installFn = 0;
+    uint64_t dlsymArgs[2] = { handle, buffer + pathLength };
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, dlsymFn, dlsymArgs, 2, NULL, 0,
+            &installFn, logger, error, @"cc-dylib-dlsym") || !installFn) {
+        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=dlsym handle=0x%016llx",
+            handle);
+        return NO;
+    }
+    uint64_t installResult = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, installFn, NULL, 0, NULL, 0,
+            &installResult, logger, error, @"cc-dylib-install")) {
+        RCLog(logger, @"RC DUO CC_DYLIB FAIL error=install");
+        return NO;
+    }
+    RCLog(logger,
+        @"RC DUO CC_DYLIB PASS path=%@ handle=0x%016llx install=0x%016llx result=%llu",
+        path, handle, installFn, installResult);
+    return installResult != 0;
+}
+
 static void RCDuoApplyControlCenterAnimations(
     RCDuoPACSigner *signer, uint64_t targetThread,
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
@@ -3702,6 +3778,9 @@ static void RCDuoApplyControlCenterAnimations(
         hookTransition ? 1 : 0, hookPrimary ? 1 : 0,
         providerViewBefore, providerView,
         providerMetricsBefore, providerMetrics, mainBackground);
+    (void)RCDuoLoadControlCenterAnimationDylib(
+        signer, targetThread, targetOriginalOptions, exceptionPort,
+        pending, pendingActive, mallocFn, setjmpFn, logger, &ccError);
 #undef RC_CC_MSG
 }
 

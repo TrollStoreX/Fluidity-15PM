@@ -69,6 +69,24 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build | tee build.log
 
+      - name: Build Control Center animation dylib
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find build -type d -name Fluidity.app -print -quit)
+          test -n "$APP_PATH"
+          mkdir -p "$APP_PATH/Frameworks"
+          xcrun --sdk iphoneos clang \
+            -arch arm64e \
+            -miphoneos-version-min=16.0 \
+            -dynamiclib \
+            -fobjc-arc \
+            -framework UIKit \
+            -framework Foundation \
+            -install_name @rpath/CCAnim.dylib \
+            -o "$APP_PATH/Frameworks/CCAnim.dylib" \
+            Fluidity/remotecall/CCAnimDylib.m
+          ls -l "$APP_PATH/Frameworks/CCAnim.dylib"
+
       - name: Package unsigned IPA
         run: |
           set -euo pipefail
