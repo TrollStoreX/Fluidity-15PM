@@ -2780,6 +2780,23 @@ static BOOL RCDuoApplyWallpaperZoom(
             @"wallpaper zoom remote call targets were unavailable");
         return NO;
     }
+    uint64_t classGetInstanceMethodFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "class_getInstanceMethod");
+    uint64_t methodGetImplementationFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "method_getImplementation");
+    uint64_t methodGetTypeEncodingFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "method_getTypeEncoding");
+    uint64_t classReplaceMethodFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "class_replaceMethod");
+    uint64_t classGetSuperclassFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "class_getSuperclass");
+    if (!classGetInstanceMethodFn || !methodGetImplementationFn ||
+        !methodGetTypeEncodingFn || !classReplaceMethodFn ||
+        !classGetSuperclassFn) {
+        if (error) *error = RCError(211,
+            @"wallpaper zoom Objective-C runtime helpers were unavailable");
+        return NO;
+    }
 
     uint64_t stringClass = RCDuoClass(signer, "NSString");
     uint64_t decimalClass = RCDuoClass(signer, "NSDecimalNumber");
@@ -2793,10 +2810,15 @@ static BOOL RCDuoApplyWallpaperZoom(
     size_t blobLen = 0;
     size_t offClassName = 0, offAnimSettingsKey = 0;
     size_t offScaleKey = 0, offScaleText = 0;
+    size_t offTargetClass = 0, offSourceClass = 0;
 #define RC_ZOOM_APPEND(offsetVar, value) do { size_t _len = strlen(value) + 1; if (blobLen + _len > sizeof(blob)) { if (error) *error = RCError(206, @"wallpaper zoom string table overflow"); return NO; } (offsetVar) = blobLen; memcpy(blob + blobLen, (value), _len); blobLen += _len; } while (0)
     RC_ZOOM_APPEND(offClassName, "SBAppSwitcherDomain");
     RC_ZOOM_APPEND(offAnimSettingsKey, "animationSettings");
     RC_ZOOM_APPEND(offScaleKey, "wallpaperScaleInApplication");
+    RC_ZOOM_APPEND(offTargetClass,
+        "SBFullScreenToHomeIconZoomSwitcherModifier");
+    RC_ZOOM_APPEND(offSourceClass,
+        "_SBFullScreenAppFloorSwitcherModifier");
     char scaleText[32] = {0};
     snprintf(scaleText, sizeof(scaleText), "%.3f", zoomScale);
     RC_ZOOM_APPEND(offScaleText, scaleText);
@@ -2883,9 +2905,126 @@ static BOOL RCDuoApplyWallpaperZoom(
         return NO;
     }
 
+    uint64_t targetClassArgs[1] = {buffer + offTargetClass};
+    uint64_t targetClass = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, objcGetClassFn, targetClassArgs, 1,
+            NULL, 0, &targetClass, logger, error,
+            @"wall-zoom-target-class")) return NO;
+    if (!targetClass) {
+        if (error) *error = RCError(212,
+            @"SBFullScreenToHomeIconZoomSwitcherModifier was unavailable in SpringBoard");
+        return NO;
+    }
+
+    uint64_t sourceClassArgs[1] = {buffer + offSourceClass};
+    uint64_t sourceClass = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, objcGetClassFn, sourceClassArgs, 1,
+            NULL, 0, &sourceClass, logger, error,
+            @"wall-zoom-source-class")) return NO;
+
+    uint64_t scaleSelector = RCDuoSelector(signer, "wallpaperScale");
+    if (!scaleSelector) {
+        if (error) *error = RCError(213,
+            @"wallpaperScale selector translation failed");
+        return NO;
+    }
+
+    uint64_t sourceMethod = 0;
+    if (sourceClass) {
+        uint64_t sourceMethodArgs[2] = {sourceClass, scaleSelector};
+        if (!RCDuoRemoteDispatch(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, classGetInstanceMethodFn,
+                sourceMethodArgs, 2, NULL, 0, &sourceMethod, logger, error,
+                @"wall-zoom-source-method")) return NO;
+    }
+    if (!sourceMethod) {
+        uint64_t superClassArgs[1] = {targetClass};
+        uint64_t superClass = 0;
+        if (!RCDuoRemoteDispatch(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, classGetSuperclassFn,
+                superClassArgs, 1, NULL, 0, &superClass, logger, error,
+                @"wall-zoom-superclass")) return NO;
+        if (superClass) {
+            uint64_t superMethodArgs[2] = {superClass, scaleSelector};
+            if (!RCDuoRemoteDispatch(
+                    signer, targetThread, targetOriginalOptions,
+                    exceptionPort, pending, pendingActive,
+                    classGetInstanceMethodFn, superMethodArgs, 2, NULL, 0,
+                    &sourceMethod, logger, error,
+                    @"wall-zoom-super-method")) return NO;
+        }
+    }
+    if (!sourceMethod) {
+        if (error) *error = RCError(214,
+            @"no wallpaperScale implementation was available to copy");
+        return NO;
+    }
+
+    uint64_t methodArgs[1] = {sourceMethod};
+    uint64_t sourceImp = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, methodGetImplementationFn, methodArgs, 1,
+            NULL, 0, &sourceImp, logger, error,
+            @"wall-zoom-source-imp") || !sourceImp) {
+        if (error && !*error) *error = RCError(215,
+            @"wallpaperScale source implementation was unavailable");
+        return NO;
+    }
+    uint64_t sourceTypes = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, methodGetTypeEncodingFn, methodArgs, 1,
+            NULL, 0, &sourceTypes, logger, error,
+            @"wall-zoom-source-types") || !sourceTypes) {
+        if (error && !*error) *error = RCError(215,
+            @"wallpaperScale source type encoding was unavailable");
+        return NO;
+    }
+
+    uint64_t replaceArgs[4] = {
+        targetClass, scaleSelector, sourceImp, sourceTypes
+    };
+    uint64_t oldImp = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, classReplaceMethodFn, replaceArgs, 4,
+            NULL, 0, &oldImp, logger, error,
+            @"wall-zoom-replace-method")) return NO;
+
+    uint64_t verifyMethod = 0;
+    uint64_t verifyMethodArgs[2] = {targetClass, scaleSelector};
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, classGetInstanceMethodFn,
+            verifyMethodArgs, 2, NULL, 0, &verifyMethod, logger, error,
+            @"wall-zoom-verify-method") || !verifyMethod) {
+        if (error && !*error) *error = RCError(216,
+            @"SBFullScreenToHomeIconZoomSwitcherModifier wallpaperScale is still missing");
+        return NO;
+    }
+    uint64_t verifyArgs[1] = {verifyMethod};
+    uint64_t verifyImp = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, methodGetImplementationFn, verifyArgs, 1,
+            NULL, 0, &verifyImp, logger, error,
+            @"wall-zoom-verify-imp") || verifyImp != sourceImp) {
+        if (error && !*error) *error = RCError(216,
+            @"SBFullScreenToHomeIconZoomSwitcherModifier wallpaperScale override did not take effect");
+        return NO;
+    }
+
     RCLog(logger,
-        @"RC DUO WALLPAPER_ZOOM PASS enabled=%d scale=%.3f anim_settings=0x%016llx",
-        options->enabled ? 1 : 0, zoomScale, animSettings);
+        @"RC DUO WALLPAPER_ZOOM PASS enabled=%d scale=%.3f anim_settings=0x%016llx target_class=0x%016llx source_class=0x%016llx old_imp=0x%016llx new_imp=0x%016llx",
+        options->enabled ? 1 : 0, zoomScale, animSettings, targetClass,
+        sourceClass, oldImp, sourceImp);
     if (progress) progress(3);
 #undef RC_ZOOM_MSG
     return YES;
@@ -2960,6 +3099,7 @@ static BOOL RCDuoApplyGlassCleanup(
     size_t filterKeyOffsets[sizeof(filterKeys) / sizeof(filterKeys[0])] = {0};
     size_t effectKeyOffsets[sizeof(effectKeys) / sizeof(effectKeys[0])] = {0};
     size_t offGlassName = 0, offGlassFormat = 0, offClassFormat = 0;
+    size_t offSublayerUnionKey = 0;
 #define RC_GLASS_APPEND(offsetVar, value) do { size_t _len = strlen(value) + 1; if (blobLen + _len > sizeof(blob)) { if (error) *error = RCError(223, @"glass cleanup string table overflow"); return NO; } (offsetVar) = blobLen; memcpy(blob + blobLen, (value), _len); blobLen += _len; } while (0)
     for (size_t index = 0;
          index < sizeof(filterKeys) / sizeof(filterKeys[0]); ++index) {
@@ -2972,6 +3112,7 @@ static BOOL RCDuoApplyGlassCleanup(
     RC_GLASS_APPEND(offGlassName, "glassBackground");
     RC_GLASS_APPEND(offGlassFormat, "ANY filters.name == 'glassBackground'");
     RC_GLASS_APPEND(offClassFormat, "class == %@");
+    RC_GLASS_APPEND(offSublayerUnionKey, "@unionOfArrays.sublayers");
 #undef RC_GLASS_APPEND
 
     uint64_t mallocArgs[1] = {sizeof(blob)};
@@ -3034,6 +3175,14 @@ static BOOL RCDuoApplyGlassCleanup(
             @"glass cleanup filter name or predicate strings were unavailable");
         return NO;
     }
+    uint64_t sublayerUnionKey = 0;
+    if (!RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
+                      buffer + offSublayerUnionKey, 0, 0, 0,
+                      &sublayerUnionKey) || !sublayerUnionKey) {
+        if (error && !*error) *error = RCError(225,
+            @"glass cleanup sublayer key string creation failed");
+        return NO;
+    }
 
     uint64_t glassPredicate = 0;
     if (!RC_GLASS_MSG(predicateClass, "predicateWithFormat:", 1,
@@ -3078,21 +3227,18 @@ static BOOL RCDuoApplyGlassCleanup(
         return NO;
     }
     uint64_t allLayers = 0;
+    uint64_t frontierLayers = 0;
     if (!RC_GLASS_MSG(mutableArrayClass, "array", 0, 0, 0, 0, 0,
-                      &allLayers) || !allLayers) {
+                      &allLayers) || !allLayers ||
+        !RC_GLASS_MSG(mutableArrayClass, "array", 0, 0, 0, 0, 0,
+                      &frontierLayers) || !frontierLayers) {
         if (error && !*error) *error = RCError(227,
             @"glass cleanup layer array creation failed");
         return NO;
     }
-    uint64_t allSublayersSelector = RCDuoSelector(
-        signer, "_allSublayers");
-    if (!allSublayersSelector) {
-        if (error) *error = RCError(227,
-            @"_allSublayers selector translation failed");
-        return NO;
-    }
 
     unsigned scannedWindows = 0;
+    unsigned layerRoots = 0;
     for (uint64_t windowIndex = 0; windowIndex < windowCount; ++windowIndex) {
         uint64_t window = 0;
         if (!RC_GLASS_MSG(windows, "objectAtIndex:", 1, windowIndex, 0, 0, 0,
@@ -3101,31 +3247,55 @@ static BOOL RCDuoApplyGlassCleanup(
                 @"glass cleanup window enumeration failed");
             return NO;
         }
-        uint64_t responds = 0;
-        if (!RC_GLASS_MSG(window, "respondsToSelector:", 1,
-                          allSublayersSelector, 0, 0, 0, &responds)) return NO;
-        if (!(responds & 0xff)) continue;
-        uint64_t windowLayers = 0;
-        if (!RC_GLASS_MSG(window, "_allSublayers", 0, 0, 0, 0, 0,
-                          &windowLayers)) return NO;
-        if (windowLayers) {
-            if (!RC_GLASS_MSG(allLayers, "addObjectsFromArray:", 1,
-                              windowLayers, 0, 0, 0, NULL)) return NO;
-            ++scannedWindows;
-        }
+        uint64_t windowLayer = 0;
+        if (!RC_GLASS_MSG(window, "layer", 0, 0, 0, 0, 0,
+                          &windowLayer)) return NO;
+        if (!windowLayer) continue;
+        if (!RC_GLASS_MSG(allLayers, "addObject:", 1, windowLayer, 0, 0, 0,
+                          NULL) ||
+            !RC_GLASS_MSG(frontierLayers, "addObject:", 1, windowLayer,
+                          0, 0, 0, NULL)) return NO;
+        ++scannedWindows;
+        ++layerRoots;
     }
-    if (!scannedWindows) {
+    if (!layerRoots) {
         if (error) *error = RCError(228,
-            @"no SpringBoard window exposed _allSublayers");
+            @"no SpringBoard window exposed a layer");
         return NO;
     }
+
+    unsigned depth = 0;
+    const unsigned maxDepth = 64;
+    while (depth < maxDepth) {
+        uint64_t frontierCount = 0;
+        if (!RC_GLASS_MSG(frontierLayers, "count", 0, 0, 0, 0, 0,
+                          &frontierCount)) return NO;
+        if (!frontierCount) break;
+        uint64_t nextLayers = 0;
+        if (!RC_GLASS_MSG(frontierLayers, "valueForKeyPath:", 1,
+                          sublayerUnionKey, 0, 0, 0,
+                          &nextLayers)) return NO;
+        if (!nextLayers) break;
+        uint64_t nextCount = 0;
+        if (!RC_GLASS_MSG(nextLayers, "count", 0, 0, 0, 0, 0,
+                          &nextCount)) return NO;
+        if (!nextCount) break;
+        if (!RC_GLASS_MSG(allLayers, "addObjectsFromArray:", 1,
+                          nextLayers, 0, 0, 0, NULL)) return NO;
+        frontierLayers = nextLayers;
+        ++depth;
+    }
+
     uint64_t layerCount = 0;
     if (!RC_GLASS_MSG(allLayers, "count", 0, 0, 0, 0, 0, &layerCount) ||
         !layerCount) {
         if (error && !*error) *error = RCError(228,
-            @"SpringBoard returned no view sublayers");
+            @"SpringBoard returned no view layers");
         return NO;
     }
+    RCLog(logger,
+        @"RC DUO GLASS SCAN windows=%u roots=%u layers=%llu depth=%u",
+        scannedWindows, layerRoots, layerCount, depth);
 
     uint64_t glassLayers = 0;
     if (!RC_GLASS_MSG(allLayers, "filteredArrayUsingPredicate:", 1,
@@ -3293,7 +3463,9 @@ static BOOL RCDuoApplyGlassCleanup(
     if (!replacedFilters && !keyFillLayers && !glassHighlightLayers &&
         !shadowLayers) {
         if (error && !*error) *error = RCError(231,
-            @"no Liquid Glass shadow or highlight passes were available in SpringBoard");
+            [NSString stringWithFormat:
+                @"no Liquid Glass shadow or highlight passes were available in SpringBoard (windows=%u layers=%llu glass=%llu casdf=%llu)",
+                scannedWindows, layerCount, glassLayerCount, casdfLayerCount]);
         return NO;
     }
     RCLog(logger,

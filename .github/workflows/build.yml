@@ -101,6 +101,7 @@ jobs:
           - SpringBoard app open/close animation speed controls
           - App open/close wallpaper zoom toggle (1.20x legacy restore, 1.00x current default)
           - SpringBoard Liquid Glass rim/shadow and highlight cleanup
+          - Fixed app-open wallpaper zoom and expanded Liquid Glass cleanup to the full window layer tree
           - Simplified Chinese app interface
 
           The IPA is unsigned. Install it with your existing signing or sideloading tool.

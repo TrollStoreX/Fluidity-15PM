@@ -42,10 +42,12 @@ Fluidity resolves KASLR, initializes the kernel read/write primitive, connects
 to its in-process foreground worker, and uses RemoteCall to divide SpringBoard's
 live `SBFluidSwitcherAnimationSettings` response values by the chosen speed. The
 wallpaper zoom control edits the live `SBFluidSwitcherAnimationSettings`
-`wallpaperScaleInApplication` value. Liquid Glass cleanup walks SpringBoard's
-live view/layer tree, rewrites the `glassBackground` CAFilter ring/shadow and
-key/fill highlight inputs, and zeroes the SDF highlight effect layers. No
-respring is required.
+`wallpaperScaleInApplication` value and installs the full-screen app-floor
+implementation on `SBFullScreenToHomeIconZoomSwitcherModifier`, so both opening
+and closing icon zoom transitions use it. Liquid Glass cleanup recursively walks
+SpringBoard's live view/layer tree from each window's root layer, rewrites the
+`glassBackground` CAFilter ring/shadow and key/fill highlight inputs, and zeroes
+the SDF highlight effect layers. No respring is required.
 
 Settings are applied live for the current SpringBoard session. Glass layers may
 be rebuilt by SpringBoard, so re-apply after UI changes. If an apply fails,
