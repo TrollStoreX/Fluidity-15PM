@@ -2262,6 +2262,7 @@ typedef struct {
     BOOL removeHighlights;
     BOOL disableNotificationIconFlyIn;
     BOOL fullBloodedGlass;
+    BOOL enableControlCenterAnimations;
 } RCDuoGlassCleanupOptions;
 
 static double RCDuoClampAnimSpeed(double value) {
@@ -2404,6 +2405,8 @@ static uint64_t RCDuoClass(RCDuoPACSigner *signer, const char *name) {
         dlopen("/System/Library/PrivateFrameworks/ControlCenterUI.framework/ControlCenterUI",
                RTLD_NOW);
         dlopen("/System/Library/PrivateFrameworks/ControlCenterUIKit.framework/ControlCenterUIKit",
+               RTLD_NOW);
+        dlopen("/System/Library/PrivateFrameworks/CoverSheet.framework/CoverSheet",
                RTLD_NOW);
     });
     uint64_t target = 0;
@@ -3136,7 +3139,7 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
         "differentWallpaperSubsequentTransitionSettings",
     };
 #define RC_CS_APPEND(offsetVar, value) do { size_t _len = strlen(value) + 1; if (blobLen + _len > sizeof(blob)) { if (error) *error = RCError(234, @"cover-sheet string table overflow"); return NO; } (offsetVar) = blobLen; memcpy(blob + blobLen, (value), _len); blobLen += _len; } while (0)
-    RC_CS_APPEND(offSettingsClass, "CSLockScreenSettings");
+    RC_CS_APPEND(offSettingsClass, "CSLockScreenDomain");
     RC_CS_APPEND(offTransitionsKey, "coverSheetTransitionsSettings");
     RC_CS_APPEND(offIconsKey, "iconsFlyIn");
     for (size_t index = 0;
@@ -3194,7 +3197,7 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
             @"cs-settings-class")) return NO;
     if (!settingsClass) {
         if (error) *error = RCError(241,
-            @"CSLockScreenSettings was unavailable in SpringBoard");
+            @"CSLockScreenDomain was unavailable in SpringBoard");
         return NO;
     }
 
@@ -3213,7 +3216,7 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
             @"cs-root-method")) return NO;
     if (!rootMethod) {
         if (error) *error = RCError(241,
-            @"CSLockScreenSettings does not respond to rootSettings");
+            @"CSLockScreenDomain does not respond to rootSettings");
         return NO;
     }
 
@@ -3221,7 +3224,7 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
     if (!RC_CS_MSG(settingsClass, "rootSettings", 0, 0, 0, 0, 0,
                    &lockScreenSettings) || !lockScreenSettings) {
         if (error && !*error) *error = RCError(242,
-            @"CSLockScreenSettings rootSettings was nil");
+            @"CSLockScreenDomain rootSettings was nil");
         return NO;
     }
     uint64_t transitions = 0;
@@ -3684,13 +3687,15 @@ static BOOL RCDuoApplyGlassCleanup(
     }
     BOOL disableIconFlyIn = options->disableNotificationIconFlyIn;
     BOOL fullGlass = options->fullBloodedGlass;
-    RCDuoApplyControlCenterAnimations(
-        signer, targetThread, targetOriginalOptions, exceptionPort,
-        pending, pendingActive, logger);
     if (!RCDuoApplyCoverSheetGlassSettings(
             signer, targetThread, targetOriginalOptions, exceptionPort,
             pending, pendingActive, disableIconFlyIn, fullGlass, progress,
             logger, error)) return NO;
+    if (options->enableControlCenterAnimations) {
+        RCDuoApplyControlCenterAnimations(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, logger);
+    }
     BOOL removeRing = options->removeRingShadow && !fullGlass;
     BOOL removeHighlights = options->removeHighlights && !fullGlass;
     if (!removeRing && !removeHighlights && !fullGlass) {
@@ -5121,12 +5126,14 @@ BOOL krw_duo_apply_wallpaper_zoom(
 BOOL krw_duo_apply_glass_cleanup(
     BOOL removeRingShadow, BOOL removeHighlights,
     BOOL disableNotificationIconFlyIn, BOOL fullBloodedGlass,
+    BOOL enableControlCenterAnimations,
     void (^progress)(NSInteger), krw_log_block_t logger, NSError **error) {
     RCDuoGlassCleanupOptions options = {
         .removeRingShadow = removeRingShadow,
         .removeHighlights = removeHighlights,
         .disableNotificationIconFlyIn = disableNotificationIconFlyIn,
         .fullBloodedGlass = fullBloodedGlass,
+        .enableControlCenterAnimations = enableControlCenterAnimations,
     };
     return RCRunDuoRemoteCall(NULL, NULL, &options, progress, logger, error);
 }

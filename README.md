@@ -1,11 +1,12 @@
 # Fluidity
 
 Fluidity is a focused iOS app for tuning SpringBoard's app open/close animation
-speed, transition wallpaper zoom, Liquid Glass appearance, and Notification
-Center icon animation live. It uses the Terminus kernel exploit.
+speed, transition wallpaper zoom, Liquid Glass appearance, Notification Center
+icon animation, and Control Center background/button animation live. It uses the
+Terminus kernel exploit.
 
-> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放、液态玻璃清理/满血预设与通知中心图标飞入开关。**
-> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom, Liquid Glass cleanup/full-glass preset, and a Notification Center icon fly-in toggle.**
+> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放、液态玻璃清理/满血预设、通知中心图标飞入开关与控制中心背景下沉/按钮渐变动画开关。**
+> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom, Liquid Glass cleanup/full-glass preset, a Notification Center icon fly-in toggle, and a Control Center background-sink/button-fade animation toggle.**
 >
 > 未签名 IPA：[latest release](https://github.com/yc2334756386-tech/Fluidity-15PM/releases/latest/download/Fluidity-unsigned.ipa)
 
@@ -36,9 +37,10 @@ resolved from the live kernel at runtime.
    `1.00x` default.
 4. Choose whether to remove the dark rim (ring shadow), highlights, or both,
    disable the Notification Center icon fly-in, and/or enable the full-glass
-   preset, then tap **应用玻璃与通知中心**. The full-glass preset switches the
-   system to a Clear-style glass appearance and restores the regular glass
-   filter values; turning it off does not restore the previous system values.
+   preset, enable the Control Center background-sink/button-fade animation, then
+   tap **应用玻璃与通知中心**. The full-glass preset switches the system to a
+   Clear-style glass appearance and restores the regular glass filter values;
+   turning it off does not restore the previous system values.
 5. A log is written to `Documents/Fluidity.log` and can be viewed from the
    status section in the app.
 
@@ -56,7 +58,11 @@ the SDF highlight effect layers. The same pipeline toggles `iconsFlyIn` on the
 cover-sheet transition settings for the Notification Center icon fly-in, and the
 full-glass preset sets the system glass legibility setting to Clear, sets the
 glass tint amount to zero, and restores the regular glass filter values. The
-Notification Center path reads `CSLockScreenSettings` root settings directly
+Control Center path installs a status-bar overlay presentation provider,
+redirects transition-significance and presentation-gesture checks, and enables
+zoom/alpha on the overlay background material view to restore the iOS 18-style
+background sink and button fade. The Notification Center path reads
+`CSLockScreenDomain` root settings directly
 instead of `SBCoverSheetPresentationManager sharedInstance`, avoiding the
 SpringBoard respring that occurred when writing the icon fly-in setting. No
 respring is required.
@@ -77,9 +83,6 @@ code into replayd:
   for system recordings (sessionType 5), so a settings-only cap has no effect.
 - **iOS 18-style pull-down UI (Control Center and Notification Center):** the
   old UI classes are gone and ControlCenterUI has no style switch.
-- **iOS 18-style Control Center background sink and button fade:** the 26.1
-  overlay path replaced `MTMaterialView` zoom/alpha with
-  `CCUIOverlayBackgroundView`, which exposes no equivalent zoom/alpha switch.
 - **iOS 18 lock-screen-to-home animation:** the Genie transition classes expose
   no enable/disable switch.
 

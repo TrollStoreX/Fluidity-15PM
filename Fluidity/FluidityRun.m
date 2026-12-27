@@ -111,6 +111,7 @@ static BOOL RunWallpaperZoom(BOOL enabled, void (^report)(FluidityPhase))
 static BOOL RunGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
                             BOOL disableNotificationIconFlyIn,
                             BOOL fullBloodedGlass,
+                            BOOL enableControlCenterAnimations,
                             void (^report)(FluidityPhase))
 {
     RCDuoWorkerIOPrepareLocalToken();
@@ -124,7 +125,7 @@ static BOOL RunGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
     BOOL attached = connected && krw_duo_attach_worker_io(&io, &error);
     BOOL passed = attached && krw_duo_apply_glass_cleanup(
         removeRingShadow, removeHighlights, disableNotificationIconFlyIn,
-        fullBloodedGlass,
+        fullBloodedGlass, enableControlCenterAnimations,
         ^(NSInteger stage) {
             ReportRemoteCallStage(report, stage);
         }, ^(NSString *line) {
@@ -227,6 +228,7 @@ void FluidityApplyWallpaperZoom(BOOL enabled,
 void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
                                BOOL disableNotificationIconFlyIn,
                                BOOL fullBloodedGlass,
+                               BOOL enableControlCenterAnimations,
                                void (^phase)(FluidityPhase))
 {
     void (^report)(FluidityPhase) = [phase copy];
@@ -238,10 +240,11 @@ void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
         }
 
         FluidityLog([NSString stringWithFormat:
-            @"requested glass settings ring=%d highlights=%d icon_flyin_disabled=%d full_glass=%d",
+            @"requested glass settings ring=%d highlights=%d icon_flyin_disabled=%d full_glass=%d cc_animations=%d",
             removeRingShadow ? 1 : 0, removeHighlights ? 1 : 0,
             disableNotificationIconFlyIn ? 1 : 0,
-            fullBloodedGlass ? 1 : 0]);
+            fullBloodedGlass ? 1 : 0,
+            enableControlCenterAnimations ? 1 : 0]);
         report(FluidityPhaseKASLR);
         int status = krw_init(^(NSString *line) {
             FluidityLog(line);
@@ -264,7 +267,8 @@ void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
 
         BOOL passed = RunGlassCleanup(removeRingShadow, removeHighlights,
                                       disableNotificationIconFlyIn,
-                                      fullBloodedGlass, report);
+                                      fullBloodedGlass,
+                                      enableControlCenterAnimations, report);
         report(passed ? FluidityPhaseDone : FluidityPhaseFailed);
     });
 }

@@ -39,4 +39,5 @@ void FluidityApplyWallpaperZoom(BOOL enabled,
 void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
                                BOOL disableNotificationIconFlyIn,
                                BOOL fullBloodedGlass,
+                               BOOL enableControlCenterAnimations,
                                void (^phase)(FluidityPhase phase));

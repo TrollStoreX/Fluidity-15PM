@@ -41,6 +41,7 @@ FOUNDATION_EXPORT BOOL krw_duo_apply_wallpaper_zoom(
 FOUNDATION_EXPORT BOOL krw_duo_apply_glass_cleanup(
     BOOL removeRingShadow, BOOL removeHighlights,
     BOOL disableNotificationIconFlyIn, BOOL fullBloodedGlass,
+    BOOL enableControlCenterAnimations,
     void (^ _Nullable progress)(NSInteger stage),
     krw_log_block_t _Nullable logger,
     NSError **error);

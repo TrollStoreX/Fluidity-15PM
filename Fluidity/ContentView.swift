@@ -23,6 +23,7 @@ struct ContentView: View {
     @AppStorage("glassRemoveHighlights") private var removeGlassHighlights = true
     @AppStorage("notificationIconFlyInDisabled") private var disableNotificationIconFlyIn = false
     @AppStorage("fullBloodedGlass") private var fullBloodedGlass = false
+    @AppStorage("controlCenterAnimations") private var enableControlCenterAnimations = true
     @State private var phase: Phase = .idle
     @State private var wallpaperPhase: Phase = .idle
     @State private var glassPhase: Phase = .idle
@@ -287,6 +288,9 @@ struct ContentView: View {
                 Toggle("满血液态玻璃（Beta 1 风格）", isOn: $fullBloodedGlass)
                     .disabled(isBusy)
 
+                Toggle("开启控制中心背景下沉与按钮渐变动画", isOn: $enableControlCenterAnimations)
+                    .disabled(isBusy)
+
                 Button(action: runGlassCleanup) {
                     HStack(spacing: 8) {
                         if isGlassRunning {
@@ -314,7 +318,7 @@ struct ContentView: View {
             } header: {
                 Text("液态玻璃与通知中心")
             } footer: {
-                Text("通过 RemoteCall 实时调整 SpringBoard 的液态玻璃与通知中心设置：\n• 去除黑边/高光：清理当前玻璃图层的环形阴影、Key/Fill 与玻璃高光。\n• 关闭图标飞入：关闭通知中心收起时桌面图标再次飞入的动画；关闭开关后再次应用即可恢复。\n• 满血液态玻璃：切换系统的 Liquid Glass 外观并去除染色，近似 iOS 26 beta 1 效果；关闭开关不会自动还原系统默认外观。\n重启或 SpringBoard 重建图层后，可能需要重新应用。")
+                Text("通过 RemoteCall 实时调整 SpringBoard 的液态玻璃与通知中心设置：\n• 去除黑边/高光：清理当前玻璃图层的环形阴影、Key/Fill 与玻璃高光。\n• 关闭图标飞入：关闭通知中心收起时桌面图标再次飞入的动画；关闭开关后再次应用即可恢复。\n• 满血液态玻璃：切换系统的 Liquid Glass 外观并去除染色，近似 iOS 26 beta 1 效果；关闭开关不会自动还原系统默认外观。\n• 控制中心动画：启用 iOS 18 风格的背景下沉与按钮渐显动画；关闭后不再修改控制中心。\n重启或 SpringBoard 重建图层后，可能需要重新应用。")
             }
         }
         .navigationTitle("Fluidity")
@@ -403,6 +407,9 @@ struct ContentView: View {
         if let text = value(after: "--full-glass=") {
             fullBloodedGlass = (text as NSString).boolValue
         }
+        if let text = value(after: "--cc-animations=") {
+            enableControlCenterAnimations = (text as NSString).boolValue
+        }
     }
 
     private func finishPhase(_ newPhase: FluidityPhase) {
@@ -467,7 +474,8 @@ struct ContentView: View {
         showLog = false
         UIApplication.shared.isIdleTimerDisabled = true
         FluidityApplyGlassCleanup(removeGlassRingShadow, removeGlassHighlights,
-                                  disableNotificationIconFlyIn, fullBloodedGlass) { newPhase in
+                                  disableNotificationIconFlyIn, fullBloodedGlass,
+                                  enableControlCenterAnimations) { newPhase in
             DispatchQueue.main.async {
                 finishGlassPhase(newPhase)
             }
