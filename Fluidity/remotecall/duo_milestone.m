@@ -2260,6 +2260,8 @@ typedef struct {
 typedef struct {
     BOOL removeRingShadow;
     BOOL removeHighlights;
+    BOOL disableNotificationIconFlyIn;
+    BOOL fullBloodedGlass;
 } RCDuoGlassCleanupOptions;
 
 static double RCDuoClampAnimSpeed(double value) {
@@ -3030,6 +3032,231 @@ static BOOL RCDuoApplyWallpaperZoom(
     return YES;
 }
 
+static BOOL RCDuoApplyCoverSheetGlassSettings(
+    RCDuoPACSigner *signer, uint64_t targetThread,
+    uint64_t targetOriginalOptions, mach_port_t exceptionPort,
+    RCDuoExceptionMessage *pending, BOOL *pendingActive,
+    BOOL disableIconFlyIn, BOOL fullGlass,
+    void (^progress)(NSInteger), krw_log_block_t logger, NSError **error) {
+    uint64_t objcMsgSend = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "objc_msgSend");
+    uint64_t mallocFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "malloc");
+    uint64_t setjmpFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "setjmp");
+    if (!setjmpFn) setjmpFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "_setjmp");
+    uint64_t objcGetClassFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "objc_getClass");
+    uint64_t dlopenFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "dlopen");
+    uint64_t classGetClassMethodFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "class_getClassMethod");
+    uint64_t glassTintFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "UIViewGlassSetTintAmount");
+    if (!objcMsgSend || !mallocFn || !setjmpFn || !objcGetClassFn ||
+        !dlopenFn || (fullGlass && (!classGetClassMethodFn || !glassTintFn))) {
+        if (error) *error = RCError(232,
+            @"cover-sheet or Liquid Glass remote call targets were unavailable");
+        return NO;
+    }
+
+    uint64_t stringClass = RCDuoClass(signer, "NSString");
+    uint64_t numberClass = RCDuoClass(signer, "NSNumber");
+    if (!stringClass || !numberClass) {
+        if (error) *error = RCError(233,
+            @"cover-sheet Foundation classes were unavailable");
+        return NO;
+    }
+
+    char blob[0x800] = {0};
+    size_t blobLen = 0;
+    size_t offManagerClass = 0, offLockScreenKey = 0;
+    size_t offTransitionsKey = 0, offIconsKey = 0;
+    size_t offSettingsPath = 0, offDBSClass = 0;
+    size_t childKeyOffsets[4] = {0};
+    static const char *const childKeys[] = {
+        "sameWallpaperInitialTransitionSettings",
+        "sameWallpaperSubsequentTransitionSettings",
+        "differentWallpaperInitialTransitionSettings",
+        "differentWallpaperSubsequentTransitionSettings",
+    };
+#define RC_CS_APPEND(offsetVar, value) do { size_t _len = strlen(value) + 1; if (blobLen + _len > sizeof(blob)) { if (error) *error = RCError(234, @"cover-sheet string table overflow"); return NO; } (offsetVar) = blobLen; memcpy(blob + blobLen, (value), _len); blobLen += _len; } while (0)
+    RC_CS_APPEND(offManagerClass, "SBCoverSheetPresentationManager");
+    RC_CS_APPEND(offLockScreenKey, "lockScreenSettings");
+    RC_CS_APPEND(offTransitionsKey, "coverSheetTransitionsSettings");
+    RC_CS_APPEND(offIconsKey, "iconsFlyIn");
+    for (size_t index = 0;
+         index < sizeof(childKeys) / sizeof(childKeys[0]); ++index) {
+        RC_CS_APPEND(childKeyOffsets[index], childKeys[index]);
+    }
+    if (fullGlass) {
+        RC_CS_APPEND(offSettingsPath,
+            "/System/Library/PrivateFrameworks/Settings/DisplayAndBrightnessSettings.framework/DisplayAndBrightnessSettings");
+        RC_CS_APPEND(offDBSClass, "DBSLiquidGlassController");
+    }
+#undef RC_CS_APPEND
+
+    uint64_t mallocArgs[1] = {sizeof(blob)};
+    uint64_t result = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, mallocFn, mallocArgs, 1, NULL, 0,
+            &result, logger, error, @"cs-malloc")) return NO;
+    uint64_t buffer = result;
+    if (!buffer) {
+        if (error) *error = RCError(235,
+            @"cover-sheet target buffer allocation failed");
+        return NO;
+    }
+    if (!RCDuoWriteTargetBytes(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, setjmpFn, buffer, blob, blobLen, logger,
+            error, @"cs-spill")) return NO;
+    if (progress) progress(1);
+
+#define RC_CS_MSG(receiver_, selector_, count_, a1_, a2_, a3_, a4_, out_) RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions, exceptionPort, pending, pendingActive, objcMsgSend, (receiver_), (selector_), (count_), (a1_), (a2_), (a3_), (a4_), (out_), logger, error)
+    uint64_t lockScreenKey = 0, transitionsKey = 0, iconsKey = 0;
+    uint64_t numberZero = 0, numberOne = 0;
+    if (!RC_CS_MSG(stringClass, "stringWithUTF8String:", 1,
+                   buffer + offLockScreenKey, 0, 0, 0, &lockScreenKey) ||
+        !lockScreenKey ||
+        !RC_CS_MSG(stringClass, "stringWithUTF8String:", 1,
+                   buffer + offTransitionsKey, 0, 0, 0, &transitionsKey) ||
+        !transitionsKey ||
+        !RC_CS_MSG(stringClass, "stringWithUTF8String:", 1,
+                   buffer + offIconsKey, 0, 0, 0, &iconsKey) || !iconsKey ||
+        !RC_CS_MSG(numberClass, "numberWithInteger:", 1, 0, 0, 0, 0,
+                   &numberZero) || !numberZero ||
+        !RC_CS_MSG(numberClass, "numberWithInteger:", 1, 1, 0, 0, 0,
+                   &numberOne) || !numberOne) {
+        if (error) *error = RCError(236,
+            @"cover-sheet keys or numbers were unavailable");
+        return NO;
+    }
+
+    uint64_t managerClassArgs[1] = {buffer + offManagerClass};
+    uint64_t managerClass = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, objcGetClassFn, managerClassArgs, 1,
+            NULL, 0, &managerClass, logger, error,
+            @"cs-manager-class")) return NO;
+    if (!managerClass) {
+        if (error) *error = RCError(237,
+            @"SBCoverSheetPresentationManager was unavailable in SpringBoard");
+        return NO;
+    }
+
+    uint64_t manager = 0;
+    if (!RC_CS_MSG(managerClass, "sharedInstance", 0, 0, 0, 0, 0,
+                   &manager) || !manager) {
+        if (error && !*error) *error = RCError(237,
+            @"SBCoverSheetPresentationManager sharedInstance was nil");
+        return NO;
+    }
+    uint64_t lockScreenSettings = 0;
+    if (!RC_CS_MSG(manager, "valueForKey:", 1, lockScreenKey, 0, 0, 0,
+                   &lockScreenSettings) || !lockScreenSettings) {
+        if (error && !*error) *error = RCError(237,
+            @"cover-sheet lockScreenSettings was nil");
+        return NO;
+    }
+    uint64_t transitions = 0;
+    if (!RC_CS_MSG(lockScreenSettings, "valueForKey:", 1, transitionsKey,
+                   0, 0, 0, &transitions) || !transitions) {
+        if (error && !*error) *error = RCError(237,
+            @"coverSheetTransitionsSettings was nil");
+        return NO;
+    }
+
+    uint64_t iconValue = disableIconFlyIn ? numberZero : numberOne;
+    unsigned updatedChildren = 0;
+    for (size_t index = 0;
+         index < sizeof(childKeys) / sizeof(childKeys[0]); ++index) {
+        uint64_t childKey = 0, child = 0;
+        if (!RC_CS_MSG(stringClass, "stringWithUTF8String:", 1,
+                       buffer + childKeyOffsets[index], 0, 0, 0,
+                       &childKey) || !childKey) {
+            if (error && !*error) *error = RCError(236,
+                @"cover-sheet child key string creation failed");
+            return NO;
+        }
+        if (!RC_CS_MSG(transitions, "valueForKey:", 1, childKey, 0, 0, 0,
+                       &child)) return NO;
+        if (!child) continue;
+        if (!RC_CS_MSG(child, "setValue:forKey:", 2, iconValue, iconsKey,
+                       0, 0, NULL)) {
+            if (error && !*error) *error = RCError(238,
+                @"cover-sheet iconsFlyIn update failed");
+            return NO;
+        }
+        ++updatedChildren;
+    }
+    if (!updatedChildren) {
+        if (error) *error = RCError(238,
+            @"no cover-sheet transition settings were available");
+        return NO;
+    }
+
+    if (fullGlass) {
+        uint64_t dlopenArgs[2] = {buffer + offSettingsPath, 2};
+        uint64_t handle = 0;
+        if (!RCDuoRemoteDispatch(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, dlopenFn, dlopenArgs, 2, NULL, 0,
+                &handle, logger, error, @"cs-settings-dlopen")) return NO;
+
+        uint64_t classArgs[1] = {buffer + offDBSClass};
+        uint64_t dbsClass = 0;
+        if (!RCDuoRemoteDispatch(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, objcGetClassFn, classArgs, 1,
+                NULL, 0, &dbsClass, logger, error,
+                @"cs-dbs-class")) return NO;
+        if (!dbsClass) {
+            if (error) *error = RCError(239,
+                @"DBSLiquidGlassController was unavailable in SpringBoard");
+            return NO;
+        }
+
+        uint64_t setter = RCDuoSelector(signer, "setGlassLegibilitySetting:");
+        if (!setter) {
+            if (error) *error = RCError(239,
+                @"setGlassLegibilitySetting: selector translation failed");
+            return NO;
+        }
+        uint64_t methodArgs[2] = {dbsClass, setter};
+        uint64_t setterMethod = 0;
+        if (!RCDuoRemoteDispatch(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, classGetClassMethodFn, methodArgs, 2,
+                NULL, 0, &setterMethod, logger, error,
+                @"cs-dbs-method")) return NO;
+        if (!setterMethod) {
+            if (error) *error = RCError(239,
+                @"DBSLiquidGlassController does not respond to setGlassLegibilitySetting:");
+            return NO;
+        }
+        if (!RC_CS_MSG(dbsClass, "setGlassLegibilitySetting:", 1, 0,
+                       0, 0, 0, NULL)) {
+            if (error && !*error) *error = RCError(240,
+                @"glass legibility setting update failed");
+            return NO;
+        }
+
+        uint64_t tintArgs[1] = {numberZero};
+        if (!RCDuoRemoteDispatch(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, glassTintFn, tintArgs, 1, NULL, 0,
+                NULL, logger, error, @"cs-glass-tint")) return NO;
+    }
+
+    RCLog(logger,
+        @"RC DUO COVER_SHEET PASS manager=0x%016llx transitions=0x%016llx icons_flyin=%d children=%u full_glass=%d",
+        manager, transitions, disableIconFlyIn ? 0 : 1, updatedChildren,
+        fullGlass ? 1 : 0);
+#undef RC_CS_MSG
+    return YES;
+}
+
 static BOOL RCDuoApplyGlassCleanup(
     RCDuoPACSigner *signer, uint64_t targetThread,
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
@@ -3041,10 +3268,16 @@ static BOOL RCDuoApplyGlassCleanup(
             @"glass cleanup options were missing");
         return NO;
     }
-    BOOL removeRing = options->removeRingShadow;
-    BOOL removeHighlights = options->removeHighlights;
-    if (!removeRing && !removeHighlights) {
-        RCLog(logger, @"RC DUO GLASS SKIP no-actions");
+    BOOL disableIconFlyIn = options->disableNotificationIconFlyIn;
+    BOOL fullGlass = options->fullBloodedGlass;
+    if (!RCDuoApplyCoverSheetGlassSettings(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, disableIconFlyIn, fullGlass, progress,
+            logger, error)) return NO;
+    BOOL removeRing = options->removeRingShadow && !fullGlass;
+    BOOL removeHighlights = options->removeHighlights && !fullGlass;
+    if (!removeRing && !removeHighlights && !fullGlass) {
+        if (progress) progress(3);
         return YES;
     }
 
@@ -3065,9 +3298,11 @@ static BOOL RCDuoApplyGlassCleanup(
     uint64_t mutableArrayClass = RCDuoClass(signer, "NSMutableArray");
     uint64_t predicateClass = RCDuoClass(signer, "NSPredicate");
     uint64_t numberClass = RCDuoClass(signer, "NSNumber");
+    uint64_t decimalClass = RCDuoClass(signer, "NSDecimalNumber");
     uint64_t applicationClass = RCDuoClass(signer, "UIApplication");
     if (!stringClass || !arrayClass || !mutableArrayClass ||
-        !predicateClass || !numberClass || !applicationClass) {
+        !predicateClass || !numberClass || !decimalClass ||
+        !applicationClass) {
         if (error) *error = RCError(222,
             @"glass cleanup Foundation or UIKit classes were unavailable");
         return NO;
@@ -3094,12 +3329,13 @@ static BOOL RCDuoApplyGlassCleanup(
         "fillAmount",
         "amount",
     };
-    char blob[0x400] = {0};
+    char blob[0x600] = {0};
     size_t blobLen = 0;
     size_t filterKeyOffsets[sizeof(filterKeys) / sizeof(filterKeys[0])] = {0};
     size_t effectKeyOffsets[sizeof(effectKeys) / sizeof(effectKeys[0])] = {0};
     size_t offGlassName = 0, offGlassFormat = 0, offClassFormat = 0;
     size_t offSublayerUnionKey = 0;
+    size_t offDecimal006 = 0, offDecimal01333 = 0, offDecimal04 = 0;
 #define RC_GLASS_APPEND(offsetVar, value) do { size_t _len = strlen(value) + 1; if (blobLen + _len > sizeof(blob)) { if (error) *error = RCError(223, @"glass cleanup string table overflow"); return NO; } (offsetVar) = blobLen; memcpy(blob + blobLen, (value), _len); blobLen += _len; } while (0)
     for (size_t index = 0;
          index < sizeof(filterKeys) / sizeof(filterKeys[0]); ++index) {
@@ -3113,6 +3349,9 @@ static BOOL RCDuoApplyGlassCleanup(
     RC_GLASS_APPEND(offGlassFormat, "ANY filters.name == 'glassBackground'");
     RC_GLASS_APPEND(offClassFormat, "class == %@");
     RC_GLASS_APPEND(offSublayerUnionKey, "@unionOfArrays.sublayers");
+    RC_GLASS_APPEND(offDecimal006, "0.06");
+    RC_GLASS_APPEND(offDecimal01333, "0.1333333");
+    RC_GLASS_APPEND(offDecimal04, "0.4");
 #undef RC_GLASS_APPEND
 
     uint64_t mallocArgs[1] = {sizeof(blob)};
@@ -3175,6 +3414,53 @@ static BOOL RCDuoApplyGlassCleanup(
             @"glass cleanup filter name or predicate strings were unavailable");
         return NO;
     }
+    uint64_t numberOne = 0, numberFour = 0, numberEight = 0, numberFive = 0;
+    uint64_t decimal006 = 0, decimal01333 = 0, decimal04 = 0;
+    uint64_t decimalString = 0;
+    if (!RC_GLASS_MSG(numberClass, "numberWithInteger:", 1, 1, 0, 0, 0,
+                      &numberOne) || !numberOne ||
+        !RC_GLASS_MSG(numberClass, "numberWithInteger:", 1, 4, 0, 0, 0,
+                      &numberFour) || !numberFour ||
+        !RC_GLASS_MSG(numberClass, "numberWithInteger:", 1, 8, 0, 0, 0,
+                      &numberEight) || !numberEight ||
+        !RC_GLASS_MSG(numberClass, "numberWithInteger:", 1, 5, 0, 0, 0,
+                      &numberFive) || !numberFive) {
+        if (error && !*error) *error = RCError(225,
+            @"glass preset integer numbers were unavailable");
+        return NO;
+    }
+    if (!RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
+                      buffer + offDecimal006, 0, 0, 0, &decimalString) ||
+        !decimalString ||
+        !RC_GLASS_MSG(decimalClass, "decimalNumberWithString:", 1,
+                      decimalString, 0, 0, 0, &decimal006) || !decimal006) {
+        if (error && !*error) *error = RCError(225,
+            @"glass preset decimal number creation failed");
+        return NO;
+    }
+    if (!RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
+                      buffer + offDecimal01333, 0, 0, 0, &decimalString) ||
+        !decimalString ||
+        !RC_GLASS_MSG(decimalClass, "decimalNumberWithString:", 1,
+                      decimalString, 0, 0, 0, &decimal01333) ||
+        !decimal01333) {
+        if (error && !*error) *error = RCError(225,
+            @"glass preset decimal number creation failed");
+        return NO;
+    }
+    if (!RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
+                      buffer + offDecimal04, 0, 0, 0, &decimalString) ||
+        !decimalString ||
+        !RC_GLASS_MSG(decimalClass, "decimalNumberWithString:", 1,
+                      decimalString, 0, 0, 0, &decimal04) || !decimal04) {
+        if (error && !*error) *error = RCError(225,
+            @"glass preset decimal number creation failed");
+        return NO;
+    }
+    uint64_t regularValues[8] = {
+        numberOne, decimal006, numberFour, numberEight,
+        numberFive, decimal01333, numberZero, decimal04,
+    };
     uint64_t sublayerUnionKey = 0;
     if (!RC_GLASS_MSG(stringClass, "stringWithUTF8String:", 1,
                       buffer + offSublayerUnionKey, 0, 0, 0,
@@ -3367,10 +3653,13 @@ static BOOL RCDuoApplyGlassCleanup(
             for (unsigned keyIndex = 0;
                  keyIndex < sizeof(filterKeys) / sizeof(filterKeys[0]);
                  ++keyIndex) {
-                BOOL shouldSet = keyIndex < 7 ? removeRing : removeHighlights;
+                BOOL shouldSet = fullGlass ? YES :
+                    (keyIndex < 7 ? removeRing : removeHighlights);
                 if (!shouldSet) continue;
+                uint64_t filterValue = fullGlass ?
+                    regularValues[keyIndex] : numberZero;
                 if (!RC_GLASS_MSG(filterCopy, "setValue:forKey:", 2,
-                                  numberZero, filterKeyObjects[keyIndex], 0, 0,
+                                  filterValue, filterKeyObjects[keyIndex], 0, 0,
                                   NULL)) return NO;
             }
             if (!RC_GLASS_MSG(mutableFilters,
@@ -3389,6 +3678,7 @@ static BOOL RCDuoApplyGlassCleanup(
 
     unsigned scannedCasdf = 0, keyFillLayers = 0, glassHighlightLayers = 0;
     unsigned shadowLayers = 0;
+    uint64_t highlightValue = fullGlass ? numberOne : numberZero;
     for (uint64_t layerIndex = 0; layerIndex < casdfLayerCount;
          ++layerIndex) {
         uint64_t layer = 0;
@@ -3401,7 +3691,7 @@ static BOOL RCDuoApplyGlassCleanup(
         if (!effect) continue;
         ++scannedCasdf;
 
-        if (removeHighlights && keyFillClass) {
+        if ((removeHighlights || fullGlass) && keyFillClass) {
             uint64_t isKeyFill = 0;
             if (!RC_GLASS_MSG(effect, "isKindOfClass:", 1, keyFillClass, 0, 0,
                               0, &isKeyFill)) return NO;
@@ -3415,10 +3705,10 @@ static BOOL RCDuoApplyGlassCleanup(
                     return NO;
                 }
                 if (!RC_GLASS_MSG(copiedEffect, "setValue:forKey:", 2,
-                                  numberZero, effectKeyObjects[0], 0, 0,
+                                  highlightValue, effectKeyObjects[0], 0, 0,
                                   NULL) ||
                     !RC_GLASS_MSG(copiedEffect, "setValue:forKey:", 2,
-                                  numberZero, effectKeyObjects[1], 0, 0,
+                                  highlightValue, effectKeyObjects[1], 0, 0,
                                   NULL) ||
                     !RC_GLASS_MSG(layer, "setEffect:", 1, copiedEffect, 0, 0,
                                   0, NULL)) return NO;
@@ -3426,7 +3716,7 @@ static BOOL RCDuoApplyGlassCleanup(
                 continue;
             }
         }
-        if (removeHighlights && glassHighlightClass) {
+        if ((removeHighlights || fullGlass) && glassHighlightClass) {
             uint64_t isGlassHighlight = 0;
             if (!RC_GLASS_MSG(effect, "isKindOfClass:", 1, glassHighlightClass,
                               0, 0, 0, &isGlassHighlight)) return NO;
@@ -3440,7 +3730,7 @@ static BOOL RCDuoApplyGlassCleanup(
                     return NO;
                 }
                 if (!RC_GLASS_MSG(copiedEffect, "setValue:forKey:", 2,
-                                  numberZero, effectKeyObjects[2], 0, 0,
+                                  highlightValue, effectKeyObjects[2], 0, 0,
                                   NULL) ||
                     !RC_GLASS_MSG(layer, "setEffect:", 1, copiedEffect, 0, 0,
                                   0, NULL)) return NO;
@@ -3461,7 +3751,7 @@ static BOOL RCDuoApplyGlassCleanup(
     }
 
     if (!replacedFilters && !keyFillLayers && !glassHighlightLayers &&
-        !shadowLayers) {
+        !shadowLayers && !fullGlass) {
         if (error && !*error) *error = RCError(231,
             [NSString stringWithFormat:
                 @"no Liquid Glass shadow or highlight passes were available in SpringBoard (windows=%u layers=%llu glass=%llu casdf=%llu)",
@@ -3469,11 +3759,11 @@ static BOOL RCDuoApplyGlassCleanup(
         return NO;
     }
     RCLog(logger,
-        @"RC DUO GLASS PASS windows=%u view_layers=%llu glass_layers=%llu glass_filters=%u touched_layers=%u casdf_layers=%llu casdf_scanned=%u keyfill=%u glass_highlight=%u shadow=%u ring=%d highlights=%d",
+        @"RC DUO GLASS PASS windows=%u view_layers=%llu glass_layers=%llu glass_filters=%u touched_layers=%u casdf_layers=%llu casdf_scanned=%u keyfill=%u glass_highlight=%u shadow=%u ring=%d highlights=%d full_glass=%d",
         scannedWindows, layerCount, glassLayerCount, replacedFilters,
         touchedLayers, casdfLayerCount, scannedCasdf, keyFillLayers,
         glassHighlightLayers, shadowLayers, removeRing ? 1 : 0,
-        removeHighlights ? 1 : 0);
+        removeHighlights ? 1 : 0, fullGlass ? 1 : 0);
     if (progress) progress(3);
 #undef RC_GLASS_MSG
     return YES;
@@ -4413,10 +4703,13 @@ BOOL krw_duo_apply_wallpaper_zoom(
 
 BOOL krw_duo_apply_glass_cleanup(
     BOOL removeRingShadow, BOOL removeHighlights,
+    BOOL disableNotificationIconFlyIn, BOOL fullBloodedGlass,
     void (^progress)(NSInteger), krw_log_block_t logger, NSError **error) {
     RCDuoGlassCleanupOptions options = {
         .removeRingShadow = removeRingShadow,
         .removeHighlights = removeHighlights,
+        .disableNotificationIconFlyIn = disableNotificationIconFlyIn,
+        .fullBloodedGlass = fullBloodedGlass,
     };
     return RCRunDuoRemoteCall(NULL, NULL, &options, progress, logger, error);
 }

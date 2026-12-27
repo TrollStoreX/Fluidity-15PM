@@ -21,6 +21,8 @@ struct ContentView: View {
     @AppStorage("appWallpaperZoomEnabled") private var wallpaperZoomEnabled = true
     @AppStorage("glassRemoveRingShadow") private var removeGlassRingShadow = true
     @AppStorage("glassRemoveHighlights") private var removeGlassHighlights = true
+    @AppStorage("notificationIconFlyInDisabled") private var disableNotificationIconFlyIn = false
+    @AppStorage("fullBloodedGlass") private var fullBloodedGlass = false
     @State private var phase: Phase = .idle
     @State private var wallpaperPhase: Phase = .idle
     @State private var glassPhase: Phase = .idle
@@ -42,10 +44,6 @@ struct ContentView: View {
 
     private var isBusy: Bool {
         isRunning || isWallpaperRunning || isGlassRunning
-    }
-
-    private var glassSelectionIsEmpty: Bool {
-        !removeGlassRingShadow && !removeGlassHighlights
     }
 
     private var progressTitle: String {
@@ -131,7 +129,7 @@ struct ContentView: View {
         case .find:
             return "正在查找玻璃图层…"
         case .remote, .remote2:
-            return "正在清理液态玻璃…"
+            return "正在应用玻璃与通知中心…"
         case .remote3:
             return "正在完成…"
         default:
@@ -143,7 +141,7 @@ struct ContentView: View {
         if isGlassRunning { return glassProgressTitle }
         if glassPhase == .failed { return "重试" }
         if glassPhase == .done { return "再次应用" }
-        return "应用玻璃清理"
+        return "应用玻璃与通知中心"
     }
 
     private var glassStatusText: String {
@@ -181,7 +179,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Fluidity")
                             .font(.title2.weight(.bold))
-                        Text("SpringBoard 动画、壁纸缩放与液态玻璃清理")
+                        Text("SpringBoard 动画、壁纸缩放与液态玻璃设置")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -283,6 +281,12 @@ struct ContentView: View {
                 Toggle("去除高光", isOn: $removeGlassHighlights)
                     .disabled(isBusy)
 
+                Toggle("关闭通知中心图标飞入动画", isOn: $disableNotificationIconFlyIn)
+                    .disabled(isBusy)
+
+                Toggle("满血液态玻璃（Beta 1 风格）", isOn: $fullBloodedGlass)
+                    .disabled(isBusy)
+
                 Button(action: runGlassCleanup) {
                     HStack(spacing: 8) {
                         if isGlassRunning {
@@ -297,7 +301,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(isBusy || !supported || glassSelectionIsEmpty)
+                .disabled(isBusy || !supported)
 
                 if glassPhase != .idle {
                     statusView(glassPhase, glassStatusText)
@@ -308,9 +312,9 @@ struct ContentView: View {
                     }
                 }
             } header: {
-                Text("液态玻璃清理")
+                Text("液态玻璃与通知中心")
             } footer: {
-                Text("通过 RemoteCall 实时清理 SpringBoard 当前的液态玻璃图层：去除环状黑边阴影，并把 Key/Fill 高光与玻璃高光层的强度归零。\n请至少选择一项。重启或 SpringBoard 重建图层后，可能需要重新应用。")
+                Text("通过 RemoteCall 实时调整 SpringBoard 的液态玻璃与通知中心设置：\n• 去除黑边/高光：清理当前玻璃图层的环形阴影、Key/Fill 与玻璃高光。\n• 关闭图标飞入：关闭通知中心收起时桌面图标再次飞入的动画；关闭开关后再次应用即可恢复。\n• 满血液态玻璃：切换系统的 Liquid Glass 外观并去除染色，近似 iOS 26 beta 1 效果；关闭开关不会自动还原系统默认外观。\n重启或 SpringBoard 重建图层后，可能需要重新应用。")
             }
         }
         .navigationTitle("Fluidity")
@@ -393,6 +397,12 @@ struct ContentView: View {
         if let text = value(after: "--glass-highlights=") {
             removeGlassHighlights = (text as NSString).boolValue
         }
+        if let text = value(after: "--icon-flyin-disabled=") {
+            disableNotificationIconFlyIn = (text as NSString).boolValue
+        }
+        if let text = value(after: "--full-glass=") {
+            fullBloodedGlass = (text as NSString).boolValue
+        }
     }
 
     private func finishPhase(_ newPhase: FluidityPhase) {
@@ -452,11 +462,12 @@ struct ContentView: View {
     }
 
     private func runGlassCleanup() {
-        guard !isBusy, supported, !glassSelectionIsEmpty else { return }
+        guard !isBusy, supported else { return }
         glassPhase = .kaslr
         showLog = false
         UIApplication.shared.isIdleTimerDisabled = true
-        FluidityApplyGlassCleanup(removeGlassRingShadow, removeGlassHighlights) { newPhase in
+        FluidityApplyGlassCleanup(removeGlassRingShadow, removeGlassHighlights,
+                                  disableNotificationIconFlyIn, fullBloodedGlass) { newPhase in
             DispatchQueue.main.async {
                 finishGlassPhase(newPhase)
             }

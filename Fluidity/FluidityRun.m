@@ -109,6 +109,8 @@ static BOOL RunWallpaperZoom(BOOL enabled, void (^report)(FluidityPhase))
 }
 
 static BOOL RunGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
+                            BOOL disableNotificationIconFlyIn,
+                            BOOL fullBloodedGlass,
                             void (^report)(FluidityPhase))
 {
     RCDuoWorkerIOPrepareLocalToken();
@@ -121,7 +123,8 @@ static BOOL RunGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
     BOOL connected = RCDuoWorkerIOConnect(&io, NULL, &error);
     BOOL attached = connected && krw_duo_attach_worker_io(&io, &error);
     BOOL passed = attached && krw_duo_apply_glass_cleanup(
-        removeRingShadow, removeHighlights,
+        removeRingShadow, removeHighlights, disableNotificationIconFlyIn,
+        fullBloodedGlass,
         ^(NSInteger stage) {
             ReportRemoteCallStage(report, stage);
         }, ^(NSString *line) {
@@ -222,6 +225,8 @@ void FluidityApplyWallpaperZoom(BOOL enabled,
 }
 
 void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
+                               BOOL disableNotificationIconFlyIn,
+                               BOOL fullBloodedGlass,
                                void (^phase)(FluidityPhase))
 {
     void (^report)(FluidityPhase) = [phase copy];
@@ -233,8 +238,10 @@ void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
         }
 
         FluidityLog([NSString stringWithFormat:
-            @"requested glass cleanup ring=%d highlights=%d",
-            removeRingShadow ? 1 : 0, removeHighlights ? 1 : 0]);
+            @"requested glass settings ring=%d highlights=%d icon_flyin_disabled=%d full_glass=%d",
+            removeRingShadow ? 1 : 0, removeHighlights ? 1 : 0,
+            disableNotificationIconFlyIn ? 1 : 0,
+            fullBloodedGlass ? 1 : 0]);
         report(FluidityPhaseKASLR);
         int status = krw_init(^(NSString *line) {
             FluidityLog(line);
@@ -256,7 +263,8 @@ void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
             info.kernelSlide, info.kernelBase]);
 
         BOOL passed = RunGlassCleanup(removeRingShadow, removeHighlights,
-                                      report);
+                                      disableNotificationIconFlyIn,
+                                      fullBloodedGlass, report);
         report(passed ? FluidityPhaseDone : FluidityPhaseFailed);
     });
 }

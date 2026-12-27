@@ -1,18 +1,19 @@
 # Fluidity
 
 Fluidity is a focused iOS app for tuning SpringBoard's app open/close animation
-speed, transition wallpaper zoom and Liquid Glass rim/highlight cleanup live. It
-uses the Terminus kernel exploit.
+speed, transition wallpaper zoom, Liquid Glass appearance, and Notification
+Center icon animation live. It uses the Terminus kernel exploit.
 
-> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放与液态玻璃清理。**
-> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom and Liquid Glass cleanup.**
+> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放、液态玻璃清理/满血预设与通知中心图标飞入开关。**
+> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom, Liquid Glass cleanup/full-glass preset, and a Notification Center icon fly-in toggle.**
 >
 > 未签名 IPA：[latest release](https://github.com/yc2334756386-tech/Fluidity-15PM/releases/latest/download/Fluidity-unsigned.ipa)
 
 ## Supported devices
 
-Animation speed, wallpaper zoom and Liquid Glass cleanup controls are available
-only on the exact device/build pairs with a verified offset table:
+Animation speed, wallpaper zoom, Liquid Glass and Notification Center icon
+animation controls are available only on the exact device/build pairs with a
+verified offset table:
 
 | Device | iOS version | Build |
 | --- | --- | --- |
@@ -34,7 +35,10 @@ resolved from the live kernel at runtime.
    restores the legacy `1.20x` transition zoom; disabled uses the current
    `1.00x` default.
 4. Choose whether to remove the dark rim (ring shadow), highlights, or both,
-   then tap **液态玻璃清理**.
+   disable the Notification Center icon fly-in, and/or enable the full-glass
+   preset, then tap **应用玻璃与通知中心**. The full-glass preset switches the
+   system to a Clear-style glass appearance and restores the regular glass
+   filter values; turning it off does not restore the previous system values.
 5. A log is written to `Documents/Fluidity.log` and can be viewed from the
    status section in the app.
 
@@ -47,11 +51,30 @@ implementation on `SBFullScreenToHomeIconZoomSwitcherModifier`, so both opening
 and closing icon zoom transitions use it. Liquid Glass cleanup recursively walks
 SpringBoard's live view/layer tree from each window's root layer, rewrites the
 `glassBackground` CAFilter ring/shadow and key/fill highlight inputs, and zeroes
-the SDF highlight effect layers. No respring is required.
+the SDF highlight effect layers. The same pipeline toggles `iconsFlyIn` on the
+cover-sheet transition settings for the Notification Center icon fly-in, and the
+full-glass preset sets the system glass legibility setting to Clear, sets the
+glass tint amount to zero, and restores the regular glass filter values. No
+respring is required.
 
 Settings are applied live for the current SpringBoard session. Glass layers may
-be rebuilt by SpringBoard, so re-apply after UI changes. If an apply fails,
-reboot before retrying. The app interface is localized to Simplified Chinese.
+be rebuilt by SpringBoard, so re-apply after UI changes. The full-glass preset
+changes the system glass appearance and tint; turning it off does not restore
+the previous system values. If an apply fails, reboot before retrying. The app
+interface is localized to Simplified Chinese.
+
+## Known limitations on iOS 27
+
+The following requests are documented but not exposed as toggles, because no
+usable settings switch is exposed and Fluidity's RemoteCall path cannot inject
+code into replayd:
+
+- **1080p screen-recording cap:** replayd skips its hardware resolution limiter
+  for system recordings (sessionType 5), so a settings-only cap has no effect.
+- **iOS 18-style pull-down UI (Control Center and Notification Center):** the
+  old UI classes are gone and ControlCenterUI has no style switch.
+- **iOS 18 lock-screen-to-home animation:** the Genie transition classes expose
+  no enable/disable switch.
 
 ## Building
 
@@ -71,7 +94,7 @@ resolves to the latest `Fluidity-unsigned.ipa`.
 
 - `Fluidity/FluidityApp.swift`, `ContentView.swift` — SwiftUI interface
 - `Fluidity/FluidityRun.m`, `bridging_header.h` — apply pipeline and UI phases
-- `Fluidity/remotecall/duo_milestone.{h,m}` — RemoteCall core, animation-speed, wallpaper-zoom and Liquid Glass cleanup logic
+- `Fluidity/remotecall/duo_milestone.{h,m}` — RemoteCall core, animation-speed, wallpaper-zoom, Liquid Glass cleanup/preset and Notification Center icon-fly-in logic
 - `Fluidity/remotecall/duo_worker_io.{h,m}` — authenticated worker I/O
 - `Fluidity/remotecall/offsets_24a94425.h` — exact x1 target layouts
 - `sources/krw`, `sources/kaslr` — Terminus kernel read/write and KASLR recovery

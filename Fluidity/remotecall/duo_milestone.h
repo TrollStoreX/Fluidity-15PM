@@ -36,10 +36,11 @@ FOUNDATION_EXPORT BOOL krw_duo_apply_wallpaper_zoom(
     krw_log_block_t _Nullable logger,
     NSError **error);
 
-/// Removes the dark rim shadow from SpringBoard glass layers and zeroes the
-/// SDF key/fill and glass highlight passes through RemoteCall.
+/// Adjusts SpringBoard glass layers, the notification-center icon fly-in
+/// setting, and the system Liquid Glass appearance through RemoteCall.
 FOUNDATION_EXPORT BOOL krw_duo_apply_glass_cleanup(
     BOOL removeRingShadow, BOOL removeHighlights,
+    BOOL disableNotificationIconFlyIn, BOOL fullBloodedGlass,
     void (^ _Nullable progress)(NSInteger stage),
     krw_log_block_t _Nullable logger,
     NSError **error);

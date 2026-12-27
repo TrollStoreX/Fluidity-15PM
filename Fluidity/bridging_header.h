@@ -32,8 +32,11 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
 void FluidityApplyWallpaperZoom(BOOL enabled,
                                 void (^phase)(FluidityPhase phase));
 
-/// Runs KASLR and then removes or zeroes Liquid Glass rim and highlight
-/// passes in SpringBoard through RemoteCall. Executes on a background queue;
-/// the block is called on that queue and must hop to the main queue itself.
+/// Runs KASLR and then adjusts SpringBoard's Liquid Glass layers and
+/// notification-center cover-sheet settings through RemoteCall. Executes on a
+/// background queue; the block is called on that queue and must hop to the
+/// main queue itself.
 void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
+                               BOOL disableNotificationIconFlyIn,
+                               BOOL fullBloodedGlass,
                                void (^phase)(FluidityPhase phase));
