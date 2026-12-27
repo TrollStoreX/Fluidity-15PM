@@ -82,6 +82,7 @@ jobs:
             -fobjc-arc \
             -framework UIKit \
             -framework Foundation \
+            -framework CoreGraphics \
             -install_name @rpath/CCAnim.dylib \
             -o "$APP_PATH/Frameworks/CCAnim.dylib" \
             Fluidity/remotecall/CCAnimDylib.m
