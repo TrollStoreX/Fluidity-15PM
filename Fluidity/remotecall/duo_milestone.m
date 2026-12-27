@@ -3505,20 +3505,25 @@ static void RCDuoApplyControlCenterAnimations(
             keys[2], 0, 0, 0, &currentProvider);
     }
     uint64_t providerReplaced = 0;
+    BOOL isStatusProvider = NO;
+    BOOL isSlideProvider = NO;
+    uint64_t newProvider = 0;
+    BOOL newProviderInit = NO;
     if (statusBarClass) {
         uint64_t isStatus = 0;
         if (currentProvider &&
             RC_CC_MSG(currentProvider, "isKindOfClass:", 1,
                 statusBarClass, 0, 0, 0, &isStatus) && isStatus) {
+            isStatusProvider = YES;
             /* Already the status-bar provider. */
         } else {
-            uint64_t newProvider = 0;
             if (RC_CC_MSG(statusBarClass, "alloc", 0,
                     0, 0, 0, 0, &newProvider) && newProvider) {
                 uint64_t initialized = 0;
                 if (RC_CC_MSG(newProvider, "init", 0,
                         0, 0, 0, 0, &initialized) && initialized) {
                     newProvider = initialized;
+                    newProviderInit = YES;
                     uint64_t viewProvider = 0, metricsProvider = 0;
                     if (currentProvider) {
                         RC_CC_MSG(currentProvider, "valueForKey:", 1,
@@ -3539,10 +3544,21 @@ static void RCDuoApplyControlCenterAnimations(
                     if (mainVC) {
                         RC_CC_MSG(mainVC, "setValue:forKey:", 2,
                             newProvider, keys[2], 0, 0, NULL);
-                        providerReplaced = 1;
+                        uint64_t verifyProvider = 0;
+                        RC_CC_MSG(mainVC, "valueForKey:", 1,
+                            keys[2], 0, 0, 0, &verifyProvider);
+                        providerReplaced =
+                            (verifyProvider == newProvider) ? 1 : 0;
                     }
                 }
             }
+        }
+    }
+    if (currentProvider && slideUpClass) {
+        uint64_t isSlide = 0;
+        if (RC_CC_MSG(currentProvider, "isKindOfClass:", 1,
+                slideUpClass, 0, 0, 0, &isSlide) && isSlide) {
+            isSlideProvider = YES;
         }
     }
 
@@ -3590,6 +3606,52 @@ static void RCDuoApplyControlCenterAnimations(
             }
         }
     }
+    BOOL hookPrimary = NO;
+    if (statusBarClass) {
+        uint64_t primarySel = RCDuoSelector(
+            signer, "animationBatchForTransitionState:previousTransitionState:gestureVelocity:");
+        uint64_t secondarySel = RCDuoSelector(
+            signer, "secondaryAnimationBatchForTransitionState:previousTransitionState:gestureVelocity:");
+        if (primarySel && secondarySel) {
+            uint64_t primaryMethod = 0, secondaryMethod = 0;
+            uint64_t primaryArgs[2] = { statusBarClass, primarySel };
+            if (RCDuoRemoteDispatch(
+                    signer, targetThread, targetOriginalOptions,
+                    exceptionPort, pending, pendingActive,
+                    classGetInstanceMethodFn, primaryArgs, 2, NULL, 0,
+                    &primaryMethod, logger, &ccError,
+                    @"cc-primary-method") && primaryMethod) {
+                uint64_t secondaryArgs[2] = { statusBarClass, secondarySel };
+                if (RCDuoRemoteDispatch(
+                        signer, targetThread, targetOriginalOptions,
+                        exceptionPort, pending, pendingActive,
+                        classGetInstanceMethodFn, secondaryArgs, 2, NULL, 0,
+                        &secondaryMethod, logger, &ccError,
+                        @"cc-secondary-method") && secondaryMethod) {
+                    uint64_t secondaryIMP = 0;
+                    uint64_t impArgs[1] = { secondaryMethod };
+                    if (RCDuoRemoteDispatch(
+                            signer, targetThread, targetOriginalOptions,
+                            exceptionPort, pending, pendingActive,
+                            methodGetImplementationFn, impArgs, 1, NULL, 0,
+                            &secondaryIMP, logger, &ccError,
+                            @"cc-secondary-imp") && secondaryIMP) {
+                        uint64_t hookArgs[2] = {
+                            primaryMethod, secondaryIMP
+                        };
+                        if (RCDuoRemoteDispatch(
+                                signer, targetThread, targetOriginalOptions,
+                                exceptionPort, pending, pendingActive,
+                                methodSetImplementationFn, hookArgs, 2,
+                                NULL, 0, NULL, logger, &ccError,
+                                @"cc-primary-hook")) {
+                            hookPrimary = YES;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /*
      * isPanDismissalAvailable is a constant `return 1` in the status-bar
@@ -3601,9 +3663,11 @@ static void RCDuoApplyControlCenterAnimations(
      */
 
     RCLog(logger,
-        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d transition_hook=%d",
+        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d new_provider=0x%016llx init=%d is_status=%d is_slide=%d transition_hook=%d primary_hook=%d",
         mainVC, currentProvider, providerReplaced ? 1 : 0,
-        hookTransition ? 1 : 0);
+        newProvider, newProviderInit ? 1 : 0,
+        isStatusProvider ? 1 : 0, isSlideProvider ? 1 : 0,
+        hookTransition ? 1 : 0, hookPrimary ? 1 : 0);
 #undef RC_CC_MSG
 }
 

@@ -47,10 +47,13 @@ wallpaper zoom control edits the live `SBFluidSwitcherAnimationSettings`
 implementation on `SBFullScreenToHomeIconZoomSwitcherModifier` and
 `SBHomeScreenZoomSwitcherModifier`, so both opening and closing icon zoom
 transitions use it. The Control Center path swaps in the status-bar overlay
-presentation provider, installs the transition-significance hook using
-`isPanDismissalAvailable`'s constant-return IMP, and leaves the 26.1 overlay
-background view to drive its sink through `presentationProgress`. The old
-`MTMaterialView` zoom/alpha setters were removed because they froze SpringBoard.
+presentation provider when needed, installs the transition-significance hook
+using `isPanDismissalAvailable`'s constant-return IMP, and routes the
+status-bar provider's primary animation batch to its secondary batch so the
+background weighting and module alpha animations are emitted together. The
+26.1 overlay background view drives its sink through `presentationProgress`;
+the old `MTMaterialView` zoom/alpha setters were removed because they froze
+SpringBoard.
 The Liquid Glass cleanup and Notification Center icon-fly-in backend remains in
 the RemoteCall code, but those controls were removed from the app UI. No
 respring is required.
