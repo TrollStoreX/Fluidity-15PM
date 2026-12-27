@@ -2401,6 +2401,10 @@ static uint64_t RCDuoClass(RCDuoPACSigner *signer, const char *name) {
         dlopen("/System/Library/Frameworks/UIKit.framework/UIKit", RTLD_NOW);
         dlopen("/System/Library/Frameworks/QuartzCore.framework/QuartzCore",
                RTLD_NOW);
+        dlopen("/System/Library/PrivateFrameworks/ControlCenterUI.framework/ControlCenterUI",
+               RTLD_NOW);
+        dlopen("/System/Library/PrivateFrameworks/ControlCenterUIKit.framework/ControlCenterUIKit",
+               RTLD_NOW);
     });
     uint64_t target = 0;
     (void)RCDuoTranslateSharedCacheAddress(
@@ -3318,6 +3322,355 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
     return YES;
 }
 
+static void RCDuoApplyControlCenterAnimations(
+    RCDuoPACSigner *signer, uint64_t targetThread,
+    uint64_t targetOriginalOptions, mach_port_t exceptionPort,
+    RCDuoExceptionMessage *pending, BOOL *pendingActive,
+    krw_log_block_t logger) {
+    NSError *ccError = nil;
+    uint64_t objcMsgSend = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "objc_msgSend");
+    uint64_t mallocFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "malloc");
+    uint64_t setjmpFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "setjmp");
+    if (!setjmpFn) setjmpFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "_setjmp");
+    uint64_t classGetClassMethodFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "class_getClassMethod");
+    uint64_t classGetInstanceMethodFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "class_getInstanceMethod");
+    uint64_t methodGetImplementationFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "method_getImplementation");
+    uint64_t methodSetImplementationFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "method_setImplementation");
+    if (!objcMsgSend || !mallocFn || !setjmpFn ||
+        !classGetClassMethodFn || !classGetInstanceMethodFn ||
+        !methodGetImplementationFn || !methodSetImplementationFn) {
+        RCLog(logger, @"RC DUO CC_ANIM FAIL error=remote symbols unavailable");
+        return;
+    }
+
+    uint64_t stringClass = RCDuoClass(signer, "NSString");
+    uint64_t applicationClass = RCDuoClass(signer, "UIApplication");
+    if (!stringClass || !applicationClass) {
+        RCLog(logger, @"RC DUO CC_ANIM FAIL error=Foundation classes unavailable");
+        return;
+    }
+    uint64_t ccuiClass = RCDuoClass(signer, "CCUIMainViewController");
+    uint64_t statusBarClass = RCDuoClass(
+        signer, "CCUIOverlayStatusBarPresentationProvider");
+    uint64_t slideUpClass = RCDuoClass(
+        signer, "CCUIOverlaySlideUpPresentationProvider");
+    uint64_t baseProviderClass = RCDuoClass(
+        signer, "CCUIOverlayPresentationProvider");
+    uint64_t transitionClass = RCDuoClass(
+        signer, "CCUIOverlayTransitionState");
+    uint64_t defaultsClass = RCDuoClass(
+        signer, "CCUIControlCenterDefaults");
+    if (!defaultsClass) defaultsClass = RCDuoClass(
+        signer, "CCUIOverlayDefaults");
+    if (!defaultsClass) defaultsClass = RCDuoClass(
+        signer, "CCUIControlCenterSettings");
+    RCLog(logger,
+        @"RC DUO CC_ANIM classes main=0x%016llx status=0x%016llx slide=0x%016llx base=0x%016llx transition=0x%016llx defaults=0x%016llx",
+        ccuiClass, statusBarClass, slideUpClass, baseProviderClass,
+        transitionClass, defaultsClass);
+
+    const char *keyNames[8] = {
+        "backgroundView", "materialView", "presentationProvider",
+        "viewProvider", "metricsProvider", "overlayBackgroundView",
+        "mainViewController", "viewController",
+    };
+    uint64_t keyOffsets[8] = {0};
+    size_t totalBytes = 0;
+    for (int i = 0; i < 8; i++) {
+        keyOffsets[i] = totalBytes;
+        totalBytes += strlen(keyNames[i]) + 1;
+    }
+    uint64_t buffer = 0;
+    uint64_t mallocArgs[1] = { totalBytes };
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, mallocFn, mallocArgs, 1, NULL, 0,
+            &buffer, logger, &ccError, @"cc-buffer") || !buffer) {
+        RCLog(logger, @"RC DUO CC_ANIM FAIL error=buffer allocation");
+        return;
+    }
+    for (int i = 0; i < 8; i++) {
+        if (!RCDuoWriteTargetBytes(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, setjmpFn, buffer + keyOffsets[i],
+                keyNames[i], strlen(keyNames[i]) + 1, logger, &ccError,
+                @"cc-key")) {
+            RCLog(logger, @"RC DUO CC_ANIM FAIL error=key write");
+            return;
+        }
+    }
+    uint64_t keys[8] = {0};
+    for (int i = 0; i < 8; i++) {
+        if (!RCDuoRemoteMessage(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, objcMsgSend, stringClass,
+                "stringWithUTF8String:", 1, buffer + keyOffsets[i], 0, 0, 0,
+                &keys[i], logger, &ccError) || !keys[i]) {
+            RCLog(logger, @"RC DUO CC_ANIM FAIL error=key string");
+            return;
+        }
+    }
+
+#define RC_CC_MSG(receiver_, selector_, count_, a1_, a2_, a3_, a4_, out_) \
+    RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions, \
+        exceptionPort, pending, pendingActive, objcMsgSend, (receiver_), \
+        (selector_), (count_), (a1_), (a2_), (a3_), (a4_), (out_), \
+        logger, &ccError)
+
+    uint64_t mainVC = 0;
+    if (ccuiClass) {
+        uint64_t app = 0, windows = 0, windowCount = 0;
+        if (RC_CC_MSG(applicationClass, "sharedApplication", 0,
+                0, 0, 0, 0, &app) && app &&
+            RC_CC_MSG(app, "windows", 0, 0, 0, 0, 0, &windows) && windows &&
+            RC_CC_MSG(windows, "count", 0, 0, 0, 0, 0, &windowCount)) {
+            uint64_t queue[128] = {0};
+            int head = 0, tail = 0;
+            if (windowCount > 32) windowCount = 32;
+            for (uint64_t i = 0; i < windowCount && tail < 128; i++) {
+                uint64_t window = 0, root = 0;
+                if (RC_CC_MSG(windows, "objectAtIndex:", 1,
+                        i, 0, 0, 0, &window) && window &&
+                    RC_CC_MSG(window, "rootViewController", 0,
+                        0, 0, 0, 0, &root) && root) {
+                    queue[tail++] = root;
+                }
+            }
+            for (int depth = 0; depth < 4 && head < tail && !mainVC;
+                 depth++) {
+                int levelEnd = tail;
+                while (head < levelEnd && !mainVC) {
+                    uint64_t candidate = queue[head++];
+                    uint64_t isKind = 0;
+                    if (RC_CC_MSG(candidate, "isKindOfClass:", 1,
+                            ccuiClass, 0, 0, 0, &isKind) && isKind) {
+                        mainVC = candidate;
+                        break;
+                    }
+                    uint64_t presented = 0;
+                    if (RC_CC_MSG(candidate, "presentedViewController", 0,
+                            0, 0, 0, 0, &presented) && presented &&
+                        tail < 128) {
+                        queue[tail++] = presented;
+                    }
+                    uint64_t children = 0;
+                    if (RC_CC_MSG(candidate, "childViewControllers", 0,
+                            0, 0, 0, 0, &children) && children) {
+                        uint64_t childCount = 0;
+                        if (RC_CC_MSG(children, "count", 0,
+                                0, 0, 0, 0, &childCount)) {
+                            if (childCount > 16) childCount = 16;
+                            for (uint64_t i = 0;
+                                 i < childCount && tail < 128; i++) {
+                                uint64_t child = 0;
+                                if (RC_CC_MSG(children, "objectAtIndex:", 1,
+                                        i, 0, 0, 0, &child) && child) {
+                                    queue[tail++] = child;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (!mainVC) {
+        uint64_t controllerClass = RCDuoClass(signer, "CCUIController");
+        if (controllerClass) {
+            uint64_t controller = 0;
+            if (RC_CC_MSG(controllerClass, "sharedInstance", 0,
+                    0, 0, 0, 0, &controller) && controller) {
+                RC_CC_MSG(controller, "valueForKey:", 1,
+                    keys[6], 0, 0, 0, &mainVC);
+                if (!mainVC) {
+                    RC_CC_MSG(controller, "valueForKey:", 1,
+                        keys[7], 0, 0, 0, &mainVC);
+                }
+            }
+        }
+    }
+
+    uint64_t backgroundView = 0, materialView = 0;
+    if (mainVC) {
+        RC_CC_MSG(mainVC, "view", 0, 0, 0, 0, 0, NULL);
+        RC_CC_MSG(mainVC, "valueForKey:", 1,
+            keys[0], 0, 0, 0, &backgroundView);
+        if (!backgroundView) {
+            RC_CC_MSG(mainVC, "valueForKey:", 1,
+                keys[5], 0, 0, 0, &backgroundView);
+        }
+        if (backgroundView) {
+            RC_CC_MSG(backgroundView, "valueForKey:", 1,
+                keys[1], 0, 0, 0, &materialView);
+            if (!materialView) {
+                RC_CC_MSG(backgroundView, "layoutIfNeeded", 0,
+                    0, 0, 0, 0, NULL);
+                RC_CC_MSG(backgroundView, "valueForKey:", 1,
+                    keys[1], 0, 0, 0, &materialView);
+            }
+        }
+    }
+
+    BOOL zoomSet = NO, alphaSet = NO, clipSet = NO;
+    if (materialView) {
+        uint64_t selZoom = RCDuoSelector(signer, "setZoomEnabled:");
+        uint64_t selAlpha = RCDuoSelector(signer,
+            "setUseBuiltInAlphaTransformerAndBackdropScaleAdjustment:");
+        uint64_t selClip = RCDuoSelector(signer, "setIgnoresScreenClip:");
+        uint64_t responds = 0;
+        if (selZoom && RC_CC_MSG(materialView, "respondsToSelector:", 1,
+                selZoom, 0, 0, 0, &responds) && responds) {
+            RC_CC_MSG(materialView, "setZoomEnabled:", 1,
+                1, 0, 0, 0, NULL);
+            zoomSet = YES;
+        }
+        responds = 0;
+        if (selAlpha && RC_CC_MSG(materialView, "respondsToSelector:", 1,
+                selAlpha, 0, 0, 0, &responds) && responds) {
+            RC_CC_MSG(materialView,
+                "setUseBuiltInAlphaTransformerAndBackdropScaleAdjustment:",
+                1, 1, 0, 0, 0, NULL);
+            alphaSet = YES;
+        }
+        responds = 0;
+        if (selClip && RC_CC_MSG(materialView, "respondsToSelector:", 1,
+                selClip, 0, 0, 0, &responds) && responds) {
+            RC_CC_MSG(materialView, "setIgnoresScreenClip:", 1,
+                1, 0, 0, 0, NULL);
+            clipSet = YES;
+        }
+    }
+
+    uint64_t currentProvider = 0;
+    if (mainVC) {
+        RC_CC_MSG(mainVC, "valueForKey:", 1,
+            keys[2], 0, 0, 0, &currentProvider);
+    }
+    uint64_t providerReplaced = 0;
+    if (statusBarClass) {
+        uint64_t isStatus = 0;
+        if (currentProvider &&
+            RC_CC_MSG(currentProvider, "isKindOfClass:", 1,
+                statusBarClass, 0, 0, 0, &isStatus) && isStatus) {
+            /* Already the status-bar provider. */
+        } else {
+            uint64_t newProvider = 0;
+            if (RC_CC_MSG(statusBarClass, "alloc", 0,
+                    0, 0, 0, 0, &newProvider) && newProvider) {
+                uint64_t initialized = 0;
+                if (RC_CC_MSG(newProvider, "init", 0,
+                        0, 0, 0, 0, &initialized) && initialized) {
+                    newProvider = initialized;
+                    uint64_t viewProvider = 0, metricsProvider = 0;
+                    if (currentProvider) {
+                        RC_CC_MSG(currentProvider, "valueForKey:", 1,
+                            keys[3], 0, 0, 0, &viewProvider);
+                        RC_CC_MSG(currentProvider, "valueForKey:", 1,
+                            keys[4], 0, 0, 0, &metricsProvider);
+                    }
+                    if (!viewProvider) viewProvider = mainVC;
+                    if (!metricsProvider) metricsProvider = mainVC;
+                    if (viewProvider) {
+                        RC_CC_MSG(newProvider, "setValue:forKey:", 2,
+                            viewProvider, keys[3], 0, 0, NULL);
+                    }
+                    if (metricsProvider) {
+                        RC_CC_MSG(newProvider, "setValue:forKey:", 2,
+                            metricsProvider, keys[4], 0, 0, NULL);
+                    }
+                    if (mainVC) {
+                        RC_CC_MSG(mainVC, "setValue:forKey:", 2,
+                            newProvider, keys[2], 0, 0, NULL);
+                        providerReplaced = 1;
+                    }
+                }
+            }
+        }
+    }
+
+    uint64_t providerClass = statusBarClass ? statusBarClass :
+        (slideUpClass ? slideUpClass : baseProviderClass);
+    uint64_t isPanIMP = 0;
+    if (providerClass) {
+        uint64_t isPanSel = RCDuoSelector(
+            signer, "isPanDismissalAvailable");
+        if (isPanSel) {
+            uint64_t method = 0;
+            uint64_t args[2] = { providerClass, isPanSel };
+            if (RCDuoRemoteDispatch(
+                    signer, targetThread, targetOriginalOptions, exceptionPort,
+                    pending, pendingActive, classGetInstanceMethodFn, args, 2,
+                    NULL, 0, &method, logger, &ccError,
+                    @"cc-is-pan-method") && method) {
+                uint64_t margs[1] = { method };
+                RCDuoRemoteDispatch(
+                    signer, targetThread, targetOriginalOptions, exceptionPort,
+                    pending, pendingActive, methodGetImplementationFn, margs, 1,
+                    NULL, 0, &isPanIMP, logger, &ccError, @"cc-is-pan-imp");
+            }
+        }
+    }
+
+    BOOL hookTransition = NO, hookGesture = NO;
+    if (isPanIMP) {
+        if (transitionClass) {
+            uint64_t sel = RCDuoSelector(
+                signer, "isSignificantTransitionFrom:to:");
+            if (sel) {
+                uint64_t method = 0;
+                uint64_t args[2] = { transitionClass, sel };
+                if (RCDuoRemoteDispatch(
+                        signer, targetThread, targetOriginalOptions,
+                        exceptionPort, pending, pendingActive,
+                        classGetClassMethodFn, args, 2, NULL, 0, &method,
+                        logger, &ccError, @"cc-transition-method") && method) {
+                    uint64_t margs[2] = { method, isPanIMP };
+                    RCDuoRemoteDispatch(
+                        signer, targetThread, targetOriginalOptions,
+                        exceptionPort, pending, pendingActive,
+                        methodSetImplementationFn, margs, 2, NULL, 0, NULL,
+                        logger, &ccError, @"cc-transition-hook");
+                    hookTransition = YES;
+                }
+            }
+        }
+        if (defaultsClass) {
+            uint64_t sel = RCDuoSelector(
+                signer, "presentationGesture");
+            if (sel) {
+                uint64_t method = 0;
+                uint64_t args[2] = { defaultsClass, sel };
+                if (RCDuoRemoteDispatch(
+                        signer, targetThread, targetOriginalOptions,
+                        exceptionPort, pending, pendingActive,
+                        classGetInstanceMethodFn, args, 2, NULL, 0, &method,
+                        logger, &ccError, @"cc-gesture-method") && method) {
+                    uint64_t margs[2] = { method, isPanIMP };
+                    RCDuoRemoteDispatch(
+                        signer, targetThread, targetOriginalOptions,
+                        exceptionPort, pending, pendingActive,
+                        methodSetImplementationFn, margs, 2, NULL, 0, NULL,
+                        logger, &ccError, @"cc-gesture-hook");
+                    hookGesture = YES;
+                }
+            }
+        }
+    }
+
+    RCLog(logger,
+        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d bg=0x%016llx material=0x%016llx zoom=%d alpha=%d clip=%d transition_hook=%d gesture_hook=%d",
+        mainVC, currentProvider, providerReplaced ? 1 : 0,
+        backgroundView, materialView, zoomSet ? 1 : 0, alphaSet ? 1 : 0,
+        clipSet ? 1 : 0, hookTransition ? 1 : 0, hookGesture ? 1 : 0);
+#undef RC_CC_MSG
+}
+
 static BOOL RCDuoApplyGlassCleanup(
     RCDuoPACSigner *signer, uint64_t targetThread,
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
@@ -3331,6 +3684,9 @@ static BOOL RCDuoApplyGlassCleanup(
     }
     BOOL disableIconFlyIn = options->disableNotificationIconFlyIn;
     BOOL fullGlass = options->fullBloodedGlass;
+    RCDuoApplyControlCenterAnimations(
+        signer, targetThread, targetOriginalOptions, exceptionPort,
+        pending, pendingActive, logger);
     if (!RCDuoApplyCoverSheetGlassSettings(
             signer, targetThread, targetOriginalOptions, exceptionPort,
             pending, pendingActive, disableIconFlyIn, fullGlass, progress,
