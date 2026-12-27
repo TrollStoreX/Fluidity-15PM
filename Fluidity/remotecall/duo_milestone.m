@@ -2812,13 +2812,15 @@ static BOOL RCDuoApplyWallpaperZoom(
     size_t blobLen = 0;
     size_t offClassName = 0, offAnimSettingsKey = 0;
     size_t offScaleKey = 0, offScaleText = 0;
-    size_t offTargetClass = 0, offSourceClass = 0;
+    size_t offTargetClass = 0, offTargetClass2 = 0, offSourceClass = 0;
 #define RC_ZOOM_APPEND(offsetVar, value) do { size_t _len = strlen(value) + 1; if (blobLen + _len > sizeof(blob)) { if (error) *error = RCError(206, @"wallpaper zoom string table overflow"); return NO; } (offsetVar) = blobLen; memcpy(blob + blobLen, (value), _len); blobLen += _len; } while (0)
     RC_ZOOM_APPEND(offClassName, "SBAppSwitcherDomain");
     RC_ZOOM_APPEND(offAnimSettingsKey, "animationSettings");
     RC_ZOOM_APPEND(offScaleKey, "wallpaperScaleInApplication");
     RC_ZOOM_APPEND(offTargetClass,
         "SBFullScreenToHomeIconZoomSwitcherModifier");
+    RC_ZOOM_APPEND(offTargetClass2,
+        "SBHomeScreenZoomSwitcherModifier");
     RC_ZOOM_APPEND(offSourceClass,
         "_SBFullScreenAppFloorSwitcherModifier");
     char scaleText[32] = {0};
@@ -2917,6 +2919,19 @@ static BOOL RCDuoApplyWallpaperZoom(
     if (!targetClass) {
         if (error) *error = RCError(212,
             @"SBFullScreenToHomeIconZoomSwitcherModifier was unavailable in SpringBoard");
+        return NO;
+    }
+
+    uint64_t targetClass2Args[1] = {buffer + offTargetClass2};
+    uint64_t targetClass2 = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, objcGetClassFn, targetClass2Args, 1,
+            NULL, 0, &targetClass2, logger, error,
+            @"wall-zoom-target-class2")) return NO;
+    if (!targetClass2) {
+        if (error) *error = RCError(217,
+            @"SBHomeScreenZoomSwitcherModifier was unavailable in SpringBoard");
         return NO;
     }
 
@@ -3023,10 +3038,47 @@ static BOOL RCDuoApplyWallpaperZoom(
         return NO;
     }
 
+    uint64_t replaceArgs2[4] = {
+        targetClass2, scaleSelector, sourceImp, sourceTypes
+    };
+    uint64_t oldImp2 = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, classReplaceMethodFn, replaceArgs2, 4,
+            NULL, 0, &oldImp2, logger, error,
+            @"wall-zoom-replace-method2")) return NO;
+
+    uint64_t verifyMethod2 = 0;
+    uint64_t verifyMethod2Args[2] = {targetClass2, scaleSelector};
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, classGetInstanceMethodFn,
+            verifyMethod2Args, 2, NULL, 0, &verifyMethod2, logger, error,
+            @"wall-zoom-verify-method2") || !verifyMethod2) {
+        if (error && !*error) *error = RCError(218,
+            @"SBHomeScreenZoomSwitcherModifier wallpaperScale is still missing");
+        return NO;
+    }
+    uint64_t verifyArgs2[1] = {verifyMethod2};
+    uint64_t verifyImp2 = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, methodGetImplementationFn, verifyArgs2, 1,
+            NULL, 0, &verifyImp2, logger, error,
+            @"wall-zoom-verify-imp2") || verifyImp2 != sourceImp) {
+        if (error && !*error) *error = RCError(218,
+            @"SBHomeScreenZoomSwitcherModifier wallpaperScale override did not take effect");
+        return NO;
+    }
+
     RCLog(logger,
         @"RC DUO WALLPAPER_ZOOM PASS enabled=%d scale=%.3f anim_settings=0x%016llx target_class=0x%016llx source_class=0x%016llx old_imp=0x%016llx new_imp=0x%016llx",
         options->enabled ? 1 : 0, zoomScale, animSettings, targetClass,
         sourceClass, oldImp, sourceImp);
+    RCLog(logger,
+        @"RC DUO WALLPAPER_ZOOM PASS2 enabled=%d scale=%.3f target_class=0x%016llx old_imp=0x%016llx new_imp=0x%016llx",
+        options->enabled ? 1 : 0, zoomScale, targetClass2, oldImp2,
+        sourceImp);
     if (progress) progress(3);
 #undef RC_ZOOM_MSG
     return YES;
@@ -3052,7 +3104,8 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
     uint64_t glassTintFn = (uint64_t)(uintptr_t)dlsym(
         RTLD_DEFAULT, "UIViewGlassSetTintAmount");
     if (!objcMsgSend || !mallocFn || !setjmpFn || !objcGetClassFn ||
-        !dlopenFn || (fullGlass && (!classGetClassMethodFn || !glassTintFn))) {
+        !dlopenFn || !classGetClassMethodFn ||
+        (fullGlass && !glassTintFn)) {
         if (error) *error = RCError(232,
             @"cover-sheet or Liquid Glass remote call targets were unavailable");
         return NO;
@@ -3068,7 +3121,7 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
 
     char blob[0x800] = {0};
     size_t blobLen = 0;
-    size_t offManagerClass = 0, offLockScreenKey = 0;
+    size_t offSettingsClass = 0;
     size_t offTransitionsKey = 0, offIconsKey = 0;
     size_t offSettingsPath = 0, offDBSClass = 0;
     size_t childKeyOffsets[4] = {0};
@@ -3079,8 +3132,7 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
         "differentWallpaperSubsequentTransitionSettings",
     };
 #define RC_CS_APPEND(offsetVar, value) do { size_t _len = strlen(value) + 1; if (blobLen + _len > sizeof(blob)) { if (error) *error = RCError(234, @"cover-sheet string table overflow"); return NO; } (offsetVar) = blobLen; memcpy(blob + blobLen, (value), _len); blobLen += _len; } while (0)
-    RC_CS_APPEND(offManagerClass, "SBCoverSheetPresentationManager");
-    RC_CS_APPEND(offLockScreenKey, "lockScreenSettings");
+    RC_CS_APPEND(offSettingsClass, "CSLockScreenSettings");
     RC_CS_APPEND(offTransitionsKey, "coverSheetTransitionsSettings");
     RC_CS_APPEND(offIconsKey, "iconsFlyIn");
     for (size_t index = 0;
@@ -3113,12 +3165,9 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
     if (progress) progress(1);
 
 #define RC_CS_MSG(receiver_, selector_, count_, a1_, a2_, a3_, a4_, out_) RCDuoRemoteMessage(signer, targetThread, targetOriginalOptions, exceptionPort, pending, pendingActive, objcMsgSend, (receiver_), (selector_), (count_), (a1_), (a2_), (a3_), (a4_), (out_), logger, error)
-    uint64_t lockScreenKey = 0, transitionsKey = 0, iconsKey = 0;
+    uint64_t transitionsKey = 0, iconsKey = 0;
     uint64_t numberZero = 0, numberOne = 0;
     if (!RC_CS_MSG(stringClass, "stringWithUTF8String:", 1,
-                   buffer + offLockScreenKey, 0, 0, 0, &lockScreenKey) ||
-        !lockScreenKey ||
-        !RC_CS_MSG(stringClass, "stringWithUTF8String:", 1,
                    buffer + offTransitionsKey, 0, 0, 0, &transitionsKey) ||
         !transitionsKey ||
         !RC_CS_MSG(stringClass, "stringWithUTF8String:", 1,
@@ -3132,31 +3181,43 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
         return NO;
     }
 
-    uint64_t managerClassArgs[1] = {buffer + offManagerClass};
-    uint64_t managerClass = 0;
+    uint64_t settingsClassArgs[1] = {buffer + offSettingsClass};
+    uint64_t settingsClass = 0;
     if (!RCDuoRemoteDispatch(
             signer, targetThread, targetOriginalOptions, exceptionPort,
-            pending, pendingActive, objcGetClassFn, managerClassArgs, 1,
-            NULL, 0, &managerClass, logger, error,
-            @"cs-manager-class")) return NO;
-    if (!managerClass) {
-        if (error) *error = RCError(237,
-            @"SBCoverSheetPresentationManager was unavailable in SpringBoard");
+            pending, pendingActive, objcGetClassFn, settingsClassArgs, 1,
+            NULL, 0, &settingsClass, logger, error,
+            @"cs-settings-class")) return NO;
+    if (!settingsClass) {
+        if (error) *error = RCError(241,
+            @"CSLockScreenSettings was unavailable in SpringBoard");
         return NO;
     }
 
-    uint64_t manager = 0;
-    if (!RC_CS_MSG(managerClass, "sharedInstance", 0, 0, 0, 0, 0,
-                   &manager) || !manager) {
-        if (error && !*error) *error = RCError(237,
-            @"SBCoverSheetPresentationManager sharedInstance was nil");
+    uint64_t rootSettingsSelector = RCDuoSelector(signer, "rootSettings");
+    if (!rootSettingsSelector) {
+        if (error) *error = RCError(241,
+            @"rootSettings selector translation failed");
         return NO;
     }
+    uint64_t rootMethodArgs[2] = {settingsClass, rootSettingsSelector};
+    uint64_t rootMethod = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, classGetClassMethodFn, rootMethodArgs, 2,
+            NULL, 0, &rootMethod, logger, error,
+            @"cs-root-method")) return NO;
+    if (!rootMethod) {
+        if (error) *error = RCError(241,
+            @"CSLockScreenSettings does not respond to rootSettings");
+        return NO;
+    }
+
     uint64_t lockScreenSettings = 0;
-    if (!RC_CS_MSG(manager, "valueForKey:", 1, lockScreenKey, 0, 0, 0,
+    if (!RC_CS_MSG(settingsClass, "rootSettings", 0, 0, 0, 0, 0,
                    &lockScreenSettings) || !lockScreenSettings) {
-        if (error && !*error) *error = RCError(237,
-            @"cover-sheet lockScreenSettings was nil");
+        if (error && !*error) *error = RCError(242,
+            @"CSLockScreenSettings rootSettings was nil");
         return NO;
     }
     uint64_t transitions = 0;
@@ -3250,9 +3311,9 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
     }
 
     RCLog(logger,
-        @"RC DUO COVER_SHEET PASS manager=0x%016llx transitions=0x%016llx icons_flyin=%d children=%u full_glass=%d",
-        manager, transitions, disableIconFlyIn ? 0 : 1, updatedChildren,
-        fullGlass ? 1 : 0);
+        @"RC DUO COVER_SHEET PASS settings_class=0x%016llx settings=0x%016llx transitions=0x%016llx icons_flyin=%d children=%u full_glass=%d",
+        settingsClass, lockScreenSettings, transitions,
+        disableIconFlyIn ? 0 : 1, updatedChildren, fullGlass ? 1 : 0);
 #undef RC_CS_MSG
     return YES;
 }

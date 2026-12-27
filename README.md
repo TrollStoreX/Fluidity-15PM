@@ -47,14 +47,18 @@ to its in-process foreground worker, and uses RemoteCall to divide SpringBoard's
 live `SBFluidSwitcherAnimationSettings` response values by the chosen speed. The
 wallpaper zoom control edits the live `SBFluidSwitcherAnimationSettings`
 `wallpaperScaleInApplication` value and installs the full-screen app-floor
-implementation on `SBFullScreenToHomeIconZoomSwitcherModifier`, so both opening
-and closing icon zoom transitions use it. Liquid Glass cleanup recursively walks
+implementation on `SBFullScreenToHomeIconZoomSwitcherModifier` and
+`SBHomeScreenZoomSwitcherModifier`, so both opening and closing icon zoom
+transitions use it. Liquid Glass cleanup recursively walks
 SpringBoard's live view/layer tree from each window's root layer, rewrites the
 `glassBackground` CAFilter ring/shadow and key/fill highlight inputs, and zeroes
 the SDF highlight effect layers. The same pipeline toggles `iconsFlyIn` on the
 cover-sheet transition settings for the Notification Center icon fly-in, and the
 full-glass preset sets the system glass legibility setting to Clear, sets the
-glass tint amount to zero, and restores the regular glass filter values. No
+glass tint amount to zero, and restores the regular glass filter values. The
+Notification Center path reads `CSLockScreenSettings` root settings directly
+instead of `SBCoverSheetPresentationManager sharedInstance`, avoiding the
+SpringBoard respring that occurred when writing the icon fly-in setting. No
 respring is required.
 
 Settings are applied live for the current SpringBoard session. Glass layers may
@@ -73,6 +77,9 @@ code into replayd:
   for system recordings (sessionType 5), so a settings-only cap has no effect.
 - **iOS 18-style pull-down UI (Control Center and Notification Center):** the
   old UI classes are gone and ControlCenterUI has no style switch.
+- **iOS 18-style Control Center background sink and button fade:** the 26.1
+  overlay path replaced `MTMaterialView` zoom/alpha with
+  `CCUIOverlayBackgroundView`, which exposes no equivalent zoom/alpha switch.
 - **iOS 18 lock-screen-to-home animation:** the Genie transition classes expose
   no enable/disable switch.
 
