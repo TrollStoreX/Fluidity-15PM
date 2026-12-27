@@ -24,3 +24,11 @@ BOOL FluidityIsSupportedDevice(void);
 void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
                                  double closeSpeed, BOOL syncHome,
                                  void (^phase)(FluidityPhase phase));
+
+/// Runs KASLR and then applies the Home and Lock Screen wallpaper view zoom
+/// and parallax settings in SpringBoard through RemoteCall. Executes on a
+/// background queue; the block is called on that queue and must hop to the
+/// main queue itself.
+void FluidityApplyWallpaperScale(BOOL setZoom, double zoomFactor,
+                                 BOOL setParallax, BOOL parallaxEnabled,
+                                 void (^phase)(FluidityPhase phase));

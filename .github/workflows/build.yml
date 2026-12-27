@@ -1,18 +1,34 @@
-name: Build Fluidity (unsigned)
+name: Build and Release Fluidity
 
 on:
   push:
+    branches:
+      - main
   workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fluidity-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: build (${{ matrix.runner }})
+    name: build and release (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, macos-26, macos-15, macos-15-intel]
+        include:
+          - runner: macos-latest
+            publish: true
+          - runner: macos-15-intel
+            publish: false
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+      TAG: v1.0.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +51,7 @@ jobs:
           else
             DEPLOYMENT_TARGET="${SDK_VERSION}"
           fi
-          echo "SDK=${SDK_VERSION} deployment target=${DEPLOYMENT_TARGET}"
+          echo "SDK=${SDK_VERSION} deployment target=${DEPLOYMENT_TARGET} version=${VERSION}"
           set -o pipefail
           xcodebuild \
             -project Fluidity.xcodeproj \
@@ -45,6 +61,8 @@ jobs:
             ARCHS=arm64e \
             ONLY_ACTIVE_ARCH=NO \
             IPHONEOS_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -57,16 +75,57 @@ jobs:
           APP_PATH=$(find build -type d -name Fluidity.app -print -quit)
           echo "APP_PATH=$APP_PATH"
           test -n "$APP_PATH"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP_PATH/Info.plist"
           rm -rf Payload Fluidity-unsigned.ipa
           mkdir Payload
           cp -R "$APP_PATH" Payload/
           zip -qry Fluidity-unsigned.ipa Payload
           unzip -l Fluidity-unsigned.ipa | head -30
 
+      - name: Checksum
+        run: |
+          set -euo pipefail
+          shasum -a 256 Fluidity-unsigned.ipa > Fluidity-unsigned.ipa.sha256
+          cat Fluidity-unsigned.ipa.sha256
+
+      - name: Prepare release files
+        if: matrix.publish == true
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<EOF
+          Fluidity ${VERSION} (build ${GITHUB_RUN_NUMBER})
+
+          Supports iPhone 15 Pro Max (iPhone16,2) on iOS 27.0.1 (24A446).
+
+          - SpringBoard app open/close animation speed controls
+          - Home and Lock Screen wallpaper zoom (0.50x-1.50x, 1.00x stock)
+          - Parallax enable/disable toggle
+
+          The IPA is unsigned. Install it with your existing signing or sideloading tool.
+          Changes apply live to SpringBoard for the current boot; re-apply after a reboot.
+
+          Latest download: [Fluidity-unsigned.ipa](https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Fluidity-unsigned.ipa)
+          EOF
+
+      - name: Publish GitHub Release
+        if: matrix.publish == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" Fluidity-unsigned.ipa Fluidity-unsigned.ipa.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Fluidity ${VERSION}" --notes-file release-notes.md
+          else
+            gh release create "$TAG" Fluidity-unsigned.ipa Fluidity-unsigned.ipa.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Fluidity ${VERSION}" --notes-file release-notes.md
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: Fluidity-unsigned-ipa-${{ matrix.runner }}
           path: |
             Fluidity-unsigned.ipa
+            Fluidity-unsigned.ipa.sha256
             build.log
           if-no-files-found: error

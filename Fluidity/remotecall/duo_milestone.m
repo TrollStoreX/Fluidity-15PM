@@ -2253,10 +2253,24 @@ typedef struct {
     BOOL syncHome;
 } RCDuoAnimSpeedOptions;
 
+typedef struct {
+    BOOL setZoom;
+    double zoomFactor;
+    BOOL setParallax;
+    BOOL parallaxEnabled;
+} RCDuoWallpaperOptions;
+
 static double RCDuoClampAnimSpeed(double value) {
     if (value != value || value <= 0.0) return 1.0;
     if (value < 0.15) return 0.15;
     if (value > 3.0) return 3.0;
+    return value;
+}
+
+static double RCDuoClampWallpaperZoom(double value) {
+    if (value != value || value <= 0.0) return 1.0;
+    if (value < 0.5) return 0.5;
+    if (value > 1.5) return 1.5;
     return value;
 }
 
@@ -2745,6 +2759,276 @@ static BOOL RCDuoApplyAnimationSpeed(
     return YES;
 }
 
+static BOOL RCDuoApplyWallpaperScale(
+    RCDuoPACSigner *signer, uint64_t targetThread,
+    uint64_t targetOriginalOptions, mach_port_t exceptionPort,
+    RCDuoExceptionMessage *pending, BOOL *pendingActive,
+    const RCDuoWallpaperOptions *options, void (^progress)(NSInteger),
+    krw_log_block_t logger, NSError **error) {
+    if (!options) return NO;
+    if (!options->setZoom && !options->setParallax) {
+        RCLog(logger, @"RC DUO WALLPAPER SKIP no-actions");
+        return YES;
+    }
+    double zoomFactor = RCDuoClampWallpaperZoom(options->zoomFactor);
+
+    uint64_t objcMsgSend = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "objc_msgSend");
+    uint64_t mallocFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "malloc");
+    uint64_t setjmpFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "setjmp");
+    if (!setjmpFn) setjmpFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "_setjmp");
+    uint64_t objcGetClassFn = (uint64_t)(uintptr_t)dlsym(
+        RTLD_DEFAULT, "objc_getClass");
+    if (!objcMsgSend || !mallocFn || !setjmpFn || !objcGetClassFn) {
+        if (error) *error = RCError(190,
+            @"wallpaper scale remote call targets were unavailable");
+        return NO;
+    }
+
+    char blob[0x100] = {0};
+    size_t blobLen = 0;
+#define RC_DUO_WALLPAPER_APPEND_STRING(field, literal) do { \
+        field = blobLen; \
+        const size_t length = sizeof(literal); \
+        memcpy(blob + blobLen, (literal), length); \
+        blobLen += length; \
+    } while (0)
+    size_t offControllerClass = 0, offZoomKey = 0, offParallaxKey = 0;
+    RC_DUO_WALLPAPER_APPEND_STRING(
+        offControllerClass, "SBWallpaperController");
+    RC_DUO_WALLPAPER_APPEND_STRING(offZoomKey, "zoomFactor");
+    RC_DUO_WALLPAPER_APPEND_STRING(offParallaxKey, "parallaxEnabled");
+    char zoomString[24] = {0};
+    snprintf(zoomString, sizeof(zoomString), "%.3f", zoomFactor);
+    size_t offZoomValue = blobLen;
+    size_t zoomStringLength = strlen(zoomString) + 1;
+    if (blobLen + zoomStringLength > sizeof(blob)) {
+        if (error) *error = RCError(191,
+            @"wallpaper scale string blob overflow");
+        return NO;
+    }
+    memcpy(blob + blobLen, zoomString, zoomStringLength);
+    blobLen += zoomStringLength;
+#undef RC_DUO_WALLPAPER_APPEND_STRING
+
+    uint64_t mallocArgs[1] = {sizeof(blob)};
+    uint64_t result = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, mallocFn, mallocArgs, 1, NULL, 0,
+            &result, logger, error, @"wallpaper-malloc")) return NO;
+    uint64_t buffer = result;
+    if (!buffer) {
+        if (error) *error = RCError(192,
+            @"wallpaper scale target buffer allocation failed");
+        return NO;
+    }
+    if (!RCDuoWriteTargetBytes(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, setjmpFn, buffer, blob, blobLen, logger,
+            error, @"wallpaper-spill")) return NO;
+    if (progress) progress(1);
+
+    uint64_t classArgs[1] = {buffer + offControllerClass};
+    uint64_t controllerClass = 0;
+    if (!RCDuoRemoteDispatch(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, objcGetClassFn, classArgs, 1, NULL, 0,
+            &controllerClass, logger, error, @"wallpaper-class")) return NO;
+    if (!controllerClass) {
+        if (error) *error = RCError(193,
+            @"SBWallpaperController was unavailable in SpringBoard");
+        return NO;
+    }
+    RCLog(logger,
+        @"RC DUO WALLPAPER class=SBWallpaperController ptr=0x%016llx",
+        controllerClass);
+
+    uint64_t stringClass = RCDuoClass(signer, "NSString");
+    uint64_t decimalClass = RCDuoClass(signer, "NSDecimalNumber");
+    uint64_t numberClass = RCDuoClass(signer, "NSNumber");
+    if (!stringClass || !decimalClass || !numberClass) {
+        if (error) *error = RCError(194,
+            @"wallpaper scale Foundation classes were unavailable");
+        return NO;
+    }
+
+    uint64_t controller = 0;
+    if (!RCDuoRemoteMessage(
+            signer, targetThread, targetOriginalOptions, exceptionPort,
+            pending, pendingActive, objcMsgSend, controllerClass,
+            "sharedInstance", 0, 0, 0, 0, 0, &controller, logger, error) ||
+        !controller) {
+        if (error && !*error) *error = RCError(195,
+            @"SBWallpaperController sharedInstance was nil");
+        return NO;
+    }
+    RCLog(logger,
+        @"RC DUO WALLPAPER controller=0x%016llx", controller);
+
+    uint64_t zoomKey = 0, zoomValue = 0;
+    uint64_t parallaxKey = 0, parallaxValue = 0;
+    if (options->setZoom) {
+        if (!RCDuoRemoteMessage(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, objcMsgSend, stringClass,
+                "stringWithUTF8String:", 1, buffer + offZoomKey, 0, 0, 0,
+                &zoomKey, logger, error) || !zoomKey) {
+            if (error && !*error) *error = RCError(196,
+                @"wallpaper scale key string creation failed");
+            return NO;
+        }
+        if (!RCDuoRemoteMessage(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, objcMsgSend, decimalClass,
+                "decimalNumberWithString:", 1, buffer + offZoomValue, 0, 0, 0,
+                &zoomValue, logger, error) || !zoomValue) {
+            if (error && !*error) *error = RCError(196,
+                @"wallpaper scale number creation failed");
+            return NO;
+        }
+    }
+    if (options->setParallax) {
+        if (!RCDuoRemoteMessage(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, objcMsgSend, stringClass,
+                "stringWithUTF8String:", 1, buffer + offParallaxKey, 0, 0, 0,
+                &parallaxKey, logger, error) || !parallaxKey) {
+            if (error && !*error) *error = RCError(196,
+                @"wallpaper parallax key string creation failed");
+            return NO;
+        }
+        if (!RCDuoRemoteMessage(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, objcMsgSend, numberClass,
+                "numberWithBool:", 1, options->parallaxEnabled ? 1 : 0, 0, 0, 0,
+                &parallaxValue, logger, error) || !parallaxValue) {
+            if (error && !*error) *error = RCError(196,
+                @"wallpaper parallax number creation failed");
+            return NO;
+        }
+    }
+
+    uint64_t respondsSelector =
+        RCDuoSelector(signer, "respondsToSelector:");
+    uint64_t zoomSetterSelector = RCDuoSelector(signer, "setZoomFactor:");
+    uint64_t parallaxSetterSelector =
+        RCDuoSelector(signer, "setParallaxEnabled:");
+    uint64_t updateSelector =
+        RCDuoSelector(signer, "_updateContentViewScale");
+    if (!respondsSelector ||
+        (options->setZoom && (!zoomSetterSelector || !updateSelector)) ||
+        (options->setParallax && !parallaxSetterSelector)) {
+        if (error) *error = RCError(197,
+            @"wallpaper scale view selectors were unavailable");
+        return NO;
+    }
+
+    unsigned appliedViews = 0, missingViews = 0;
+    unsigned zoomApplied = 0, parallaxApplied = 0;
+    static const uint64_t variants[2] = {1, 0};
+    for (unsigned index = 0; index < 2; ++index) {
+        uint64_t variant = variants[index];
+        uint64_t view = 0;
+        if (!RCDuoRemoteMessage(
+                signer, targetThread, targetOriginalOptions, exceptionPort,
+                pending, pendingActive, objcMsgSend, controller,
+                "_wallpaperViewForVariant:", 1, variant, 0, 0, 0,
+                &view, logger, error)) return NO;
+        if (!view) {
+            ++missingViews;
+            RCLog(logger,
+                @"RC DUO WALLPAPER view_missing variant=%llu", variant);
+            continue;
+        }
+        ++appliedViews;
+        RCLog(logger,
+            @"RC DUO WALLPAPER view variant=%llu ptr=0x%016llx",
+            variant, view);
+        if (options->setZoom) {
+            uint64_t supported = 0;
+            if (!RCDuoRemoteMessage(
+                    signer, targetThread, targetOriginalOptions,
+                    exceptionPort, pending, pendingActive, objcMsgSend, view,
+                    "respondsToSelector:", 1, zoomSetterSelector, 0, 0, 0,
+                    &supported, logger, error)) return NO;
+            if (supported & 0xff) {
+                if (!RCDuoRemoteMessage(
+                        signer, targetThread, targetOriginalOptions,
+                        exceptionPort, pending, pendingActive, objcMsgSend, view,
+                        "setValue:forKey:", 2, zoomValue, zoomKey, 0, 0,
+                        NULL, logger, error)) return NO;
+                uint64_t updateSupported = 0;
+                if (!RCDuoRemoteMessage(
+                        signer, targetThread, targetOriginalOptions,
+                        exceptionPort, pending, pendingActive, objcMsgSend, view,
+                        "respondsToSelector:", 1, updateSelector, 0, 0, 0,
+                        &updateSupported, logger, error)) return NO;
+                if (updateSupported & 0xff) {
+                    if (!RCDuoRemoteMessage(
+                            signer, targetThread, targetOriginalOptions,
+                            exceptionPort, pending, pendingActive, objcMsgSend,
+                            view, "_updateContentViewScale", 0, 0, 0, 0, 0,
+                            NULL, logger, error)) return NO;
+                } else {
+                    RCLog(logger,
+                        @"RC DUO WALLPAPER update_selector_missing variant=%llu view=0x%016llx",
+                        variant, view);
+                }
+                ++zoomApplied;
+            } else {
+                RCLog(logger,
+                    @"RC DUO WALLPAPER zoom_unsupported variant=%llu view=0x%016llx",
+                    variant, view);
+            }
+        }
+        if (options->setParallax) {
+            uint64_t supported = 0;
+            if (!RCDuoRemoteMessage(
+                    signer, targetThread, targetOriginalOptions,
+                    exceptionPort, pending, pendingActive, objcMsgSend, view,
+                    "respondsToSelector:", 1, parallaxSetterSelector, 0, 0, 0,
+                    &supported, logger, error)) return NO;
+            if (supported & 0xff) {
+                if (!RCDuoRemoteMessage(
+                        signer, targetThread, targetOriginalOptions,
+                        exceptionPort, pending, pendingActive, objcMsgSend, view,
+                        "setValue:forKey:", 2, parallaxValue, parallaxKey, 0, 0,
+                        NULL, logger, error)) return NO;
+                ++parallaxApplied;
+            } else {
+                RCLog(logger,
+                    @"RC DUO WALLPAPER parallax_unsupported variant=%llu view=0x%016llx",
+                    variant, view);
+            }
+        }
+    }
+
+    if (!appliedViews) {
+        if (error) *error = RCError(199,
+            @"no PBUIWallpaperView instances were available in SpringBoard");
+        return NO;
+    }
+    if (options->setZoom && !zoomApplied) {
+        if (error) *error = RCError(200,
+            @"wallpaper views did not expose zoomFactor");
+        return NO;
+    }
+    if (options->setParallax && !parallaxApplied) {
+        if (error) *error = RCError(201,
+            @"wallpaper views did not expose parallaxEnabled");
+        return NO;
+    }
+    if (progress) progress(2);
+    RCLog(logger,
+        @"RC DUO WALLPAPER PASS applied_views=%u missing_views=%u zoom=%d(%.3f) parallax=%d(%d)",
+        appliedViews, missingViews, options->setZoom ? 1 : 0, zoomFactor,
+        options->setParallax ? 1 : 0, options->parallaxEnabled ? 1 : 0);
+    if (progress) progress(3);
+    return YES;
+}
+
 static BOOL RCDuoEnableNoPtrauthThreadState(
     uint64_t targetThread, uint64_t originalMachineFlagsWord,
     krw_log_block_t logger, NSError **error) {
@@ -2774,9 +3058,18 @@ static BOOL RCDuoEnableNoPtrauthThreadState(
 }
 
 static BOOL RCRunDuoRemoteCall(const RCDuoAnimSpeedOptions *animOptions,
+                               const RCDuoWallpaperOptions *wallpaperOptions,
                                void (^progress)(NSInteger),
                                krw_log_block_t logger, NSError **error) {
     static const char *const requestedTargetName = "SpringBoard";
+    if ((!animOptions && !wallpaperOptions) ||
+        (animOptions && wallpaperOptions)) {
+        if (error) *error = RCError(202,
+            @"Duo RemoteCall requires exactly one action");
+        return NO;
+    }
+    NSString *actionName =
+        animOptions ? @"animation-settings" : @"wallpaper-scale";
     if (!krw_duo_remotecall_milestone_is_supported()) {
         if (error) *error = RCError(1,
             @"RemoteCall milestone requires an exact supported x1 build");
@@ -3311,7 +3604,8 @@ static BOOL RCRunDuoRemoteCall(const RCDuoAnimSpeedOptions *animOptions,
                                 @"remote-call animation")) goto cleanup;
         readSessionOpen = YES;
         RCLog(logger,
-              @"RC DUO BULK_SESSION opened=1 purpose=animation-settings target=iPhone16,2");
+              @"RC DUO BULK_SESSION opened=1 purpose=%@ target=iPhone16,2",
+              actionName);
     }
 
     RCDuoThreadState callState = firstException.state;
@@ -3371,10 +3665,17 @@ static BOOL RCRunDuoRemoteCall(const RCDuoAnimSpeedOptions *animOptions,
     BOOL actionPassed = NO;
     RCDuoThreadState phaseOriginalState = firstException.state;
     if (validReturnTrap && observedPID == springBoardPID) {
-        actionPassed = RCDuoApplyAnimationSpeed(
-            &pacSigner, targetThread, targetOriginalOptions,
-            exceptionPort, &returnException, &pendingActive,
-            animOptions, progress, logger, &operationError);
+        if (animOptions) {
+            actionPassed = RCDuoApplyAnimationSpeed(
+                &pacSigner, targetThread, targetOriginalOptions,
+                exceptionPort, &returnException, &pendingActive,
+                animOptions, progress, logger, &operationError);
+        } else {
+            actionPassed = RCDuoApplyWallpaperScale(
+                &pacSigner, targetThread, targetOriginalOptions,
+                exceptionPort, &returnException, &pendingActive,
+                wallpaperOptions, progress, logger, &operationError);
+        }
     } else if (!operationError) {
         operationError = RCError(46, [NSString stringWithFormat:
             @"remote getpid preflight returned %d, expected %d",
@@ -3467,13 +3768,14 @@ static BOOL RCRunDuoRemoteCall(const RCDuoAnimSpeedOptions *animOptions,
     if (!actionPassed) {
         if (!operationError) {
             operationError = RCError(167,
-                @"Duo RemoteCall animation settings failed");
+                [NSString stringWithFormat:@"Duo RemoteCall %@ failed",
+                                          actionName]);
         }
         goto cleanup;
     }
     RCLog(logger,
-        @"RC DUO PASS function=animation-settings pid=%d thread=0x%016llx restore=state,fields,task-guard handler=retained replaceable_same_boot=1",
-        observedPID, targetThread);
+        @"RC DUO PASS function=%@ pid=%d thread=0x%016llx restore=state,fields,task-guard handler=retained replaceable_same_boot=1",
+        actionName, observedPID, targetThread);
     success = YES;
 
 cleanup:
@@ -3640,5 +3942,17 @@ BOOL krw_duo_apply_animation_speed(
         .closeSpeed = closeSpeed,
         .syncHome = syncHome,
     };
-    return RCRunDuoRemoteCall(&options, progress, logger, error);
+    return RCRunDuoRemoteCall(&options, NULL, progress, logger, error);
+}
+
+BOOL krw_duo_apply_wallpaper_scale(
+    BOOL setZoom, double zoomFactor, BOOL setParallax, BOOL parallaxEnabled,
+    void (^progress)(NSInteger), krw_log_block_t logger, NSError **error) {
+    RCDuoWallpaperOptions options = {
+        .setZoom = setZoom,
+        .zoomFactor = zoomFactor,
+        .setParallax = setParallax,
+        .parallaxEnabled = parallaxEnabled,
+    };
+    return RCRunDuoRemoteCall(NULL, &options, progress, logger, error);
 }

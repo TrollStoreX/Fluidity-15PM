@@ -28,4 +28,12 @@ FOUNDATION_EXPORT BOOL krw_duo_apply_animation_speed(
     krw_log_block_t _Nullable logger,
     NSError **error);
 
+/// Applies SpringBoard's Home and Lock Screen wallpaper view zoom and parallax
+/// settings through RemoteCall without respring.
+FOUNDATION_EXPORT BOOL krw_duo_apply_wallpaper_scale(
+    BOOL setZoom, double zoomFactor, BOOL setParallax, BOOL parallaxEnabled,
+    void (^ _Nullable progress)(NSInteger stage),
+    krw_log_block_t _Nullable logger,
+    NSError **error);
+
 NS_ASSUME_NONNULL_END

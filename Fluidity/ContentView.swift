@@ -18,13 +18,24 @@ struct ContentView: View {
     @AppStorage("animOpenSpeed") private var openSpeed = 0.70
     @AppStorage("animCloseSpeed") private var closeSpeed = 0.70
     @AppStorage("animSyncHome") private var syncHome = true
+    @AppStorage("wallpaperZoom") private var wallpaperZoom = 1.0
+    @AppStorage("wallpaperParallaxEnabled") private var wallpaperParallaxEnabled = true
     @State private var phase: Phase = .idle
+    @State private var wallpaperPhase: Phase = .idle
     @State private var autoRunsRemaining = 0
     @State private var supported = FluidityIsSupportedDevice()
     @State private var showLog = false
 
     private var isRunning: Bool {
         phase != .idle && phase != .done && phase != .failed
+    }
+
+    private var isWallpaperRunning: Bool {
+        wallpaperPhase != .idle && wallpaperPhase != .done && wallpaperPhase != .failed
+    }
+
+    private var isBusy: Bool {
+        isRunning || isWallpaperRunning
     }
 
     private var progressTitle: String {
@@ -64,6 +75,43 @@ struct ContentView: View {
         }
     }
 
+    private var wallpaperProgressTitle: String {
+        switch wallpaperPhase {
+        case .kaslr:
+            return "Defeating KASLR…"
+        case .exploit:
+            return "Running exploit…"
+        case .find:
+            return "Finding wallpaper view…"
+        case .remote, .remote2:
+            return "Applying wallpaper settings…"
+        case .remote3:
+            return "Finishing…"
+        default:
+            return ""
+        }
+    }
+
+    private var wallpaperButtonTitle: String {
+        if isWallpaperRunning { return wallpaperProgressTitle }
+        if wallpaperPhase == .failed { return "Try Again" }
+        if wallpaperPhase == .done { return "Apply Again" }
+        return "Apply Wallpaper Scale"
+    }
+
+    private var wallpaperStatusText: String {
+        switch wallpaperPhase {
+        case .idle:
+            return "Ready."
+        case .failed:
+            return "Failed — reboot if retrying does not work."
+        case .done:
+            return "Applied. You can change the scale and apply again without rebooting."
+        default:
+            return wallpaperProgressTitle
+        }
+    }
+
     var body: some View {
         Form {
             Section {
@@ -86,7 +134,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Fluidity")
                             .font(.title2.weight(.bold))
-                        Text("Live SpringBoard animation speed")
+                        Text("SpringBoard animation speed & wallpaper scale")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -108,14 +156,14 @@ struct ContentView: View {
 
             Section {
                 Toggle("Enable", isOn: $enabled)
-                    .disabled(isRunning)
+                    .disabled(isBusy)
 
                 speedSlider(title: "Open Animation Speed", value: $openSpeed)
 
                 speedSlider(title: "Close Animation Speed", value: $closeSpeed)
 
                 Toggle("Sync Home Screen & Wallpaper", isOn: $syncHome)
-                    .disabled(isRunning || !enabled)
+                    .disabled(isBusy || !enabled)
             } header: {
                 Text("App Animation Speed")
             } footer: {
@@ -137,9 +185,72 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(isRunning || !supported)
+                .disabled(isBusy || !supported)
             } footer: {
                 Text("Applies live to SpringBoard via RemoteCall without respring. You can re-apply while Fluidity remains open; if a later apply fails, reboot and try again.")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Wallpaper Scale")
+                        Spacer()
+                        Text(String(format: "%.2fx", wallpaperZoom))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $wallpaperZoom, in: 0.50...1.50, step: 0.01)
+                        .disabled(isBusy || !supported)
+                }
+
+                Toggle("Enable Parallax", isOn: $wallpaperParallaxEnabled)
+                    .disabled(isBusy || !supported)
+            } header: {
+                Text("Wallpaper Zoom")
+            } footer: {
+                Text("1.00x restores the stock zoom for the Home and Lock Screen wallpaper views. Lower values zoom the wallpaper out; higher values zoom it in. Enable Parallax keeps the perspective shift; turn it off to hold the wallpaper still.")
+            }
+
+            Section {
+                Button(action: runWallpaperScale) {
+                    HStack(spacing: 8) {
+                        if isWallpaperRunning {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                        }
+                        Text(wallpaperButtonTitle)
+                            .fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(isBusy || !supported)
+
+                if wallpaperPhase != .idle {
+                    HStack(spacing: 8) {
+                        if wallpaperPhase == .failed {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.red)
+                        } else if wallpaperPhase == .done {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        } else {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                        Text(wallpaperStatusText)
+                            .foregroundStyle(wallpaperPhase == .failed ? .red : .primary)
+                    }
+                    Button {
+                        showLog = true
+                    } label: {
+                        Label("View Log", systemImage: "doc.text.magnifyingglass")
+                    }
+                }
+            } footer: {
+                Text("Applies live to SpringBoard's Home and Lock Screen wallpaper views via RemoteCall. You can re-apply without respringing.")
             }
 
             if phase != .idle {
@@ -193,7 +304,7 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
             Slider(value: value, in: 0.25...2.0, step: 0.05)
-                .disabled(isRunning || !enabled)
+                .disabled(isBusy || !enabled)
         }
     }
 
@@ -220,6 +331,12 @@ struct ContentView: View {
         if let text = value(after: "--anim-runs="), let parsed = Int(text), parsed > 0 {
             autoRunsRemaining = parsed - 1
         }
+        if let text = value(after: "--wallpaper-zoom="), let parsed = Double(text) {
+            wallpaperZoom = min(max(parsed, 0.50), 1.50)
+        }
+        if let text = value(after: "--wallpaper-parallax=") {
+            wallpaperParallaxEnabled = (text as NSString).boolValue
+        }
     }
 
     private func finishPhase(_ newPhase: FluidityPhase) {
@@ -239,13 +356,34 @@ struct ContentView: View {
     }
 
     private func runAnimationSpeed() {
-        guard !isRunning, supported else { return }
+        guard !isBusy, supported else { return }
         phase = .kaslr
         showLog = false
         UIApplication.shared.isIdleTimerDisabled = true
         FluidityApplyAnimationSpeed(enabled, openSpeed, closeSpeed, syncHome) { newPhase in
             DispatchQueue.main.async {
                 finishPhase(newPhase)
+            }
+        }
+    }
+
+    private func finishWallpaperPhase(_ newPhase: FluidityPhase) {
+        guard let mapped = Phase(rawValue: Int(newPhase.rawValue)) else { return }
+        wallpaperPhase = mapped
+        if mapped == .failed || mapped == .done {
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    private func runWallpaperScale() {
+        guard !isBusy, supported else { return }
+        wallpaperPhase = .kaslr
+        showLog = false
+        UIApplication.shared.isIdleTimerDisabled = true
+        FluidityApplyWallpaperScale(true, wallpaperZoom, true,
+                                    wallpaperParallaxEnabled) { newPhase in
+            DispatchQueue.main.async {
+                finishWallpaperPhase(newPhase)
             }
         }
     }
