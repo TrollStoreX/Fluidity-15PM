@@ -103,7 +103,8 @@ jobs:
           - SpringBoard Liquid Glass rim/shadow and highlight cleanup
           - Full Liquid Glass preset (Clear/tint approximation of iOS 26 beta 1)
           - Notification Center icon fly-in animation toggle
-          - Control Center background-sink and button-fade animation toggle
+          - Control Center background material animation toggle (experimental; button-fade transition swizzle removed for stability)
+          - Removed unsafe Control Center transition/gesture swizzles that caused SpringBoard freezes
           - Fixed app-open wallpaper zoom (dual modifier override) and expanded Liquid Glass cleanup to the full window layer tree
           - Avoided the Notification Center glass apply respring by reading CSLockScreenDomain root settings directly
           - Simplified Chinese app interface
@@ -112,6 +113,7 @@ jobs:
           - No 1080p system screen-recording cap (replayd bypasses the limiter for system recordings)
           - No iOS 18-style Control Center/Notification Center pull-down UI (legacy classes removed)
           - No iOS 18 lock-screen-to-home animation (Genie classes expose no switch)
+          - Control Center button fade is not restored; only the local background material setup remains
 
           The IPA is unsigned. Install it with your existing signing or sideloading tool.
           Changes apply live to SpringBoard for the current boot; re-apply after a reboot.

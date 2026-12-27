@@ -2,11 +2,11 @@
 
 Fluidity is a focused iOS app for tuning SpringBoard's app open/close animation
 speed, transition wallpaper zoom, Liquid Glass appearance, Notification Center
-icon animation, and Control Center background/button animation live. It uses the
+icon animation, and an experimental Control Center background material setup live. It uses the
 Terminus kernel exploit.
 
-> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放、液态玻璃清理/满血预设、通知中心图标飞入开关与控制中心背景下沉/按钮渐变动画开关。**
-> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom, Liquid Glass cleanup/full-glass preset, a Notification Center icon fly-in toggle, and a Control Center background-sink/button-fade animation toggle.**
+> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入应用切换壁纸缩放、液态玻璃清理/满血预设、通知中心图标飞入开关与控制中心背景下沉开关（实验性）。**
+> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom, Liquid Glass cleanup/full-glass preset, a Notification Center icon fly-in toggle, and an experimental Control Center background material toggle.**
 >
 > 未签名 IPA：[latest release](https://github.com/yc2334756386-tech/Fluidity-15PM/releases/latest/download/Fluidity-unsigned.ipa)
 
@@ -58,10 +58,10 @@ the SDF highlight effect layers. The same pipeline toggles `iconsFlyIn` on the
 cover-sheet transition settings for the Notification Center icon fly-in, and the
 full-glass preset sets the system glass legibility setting to Clear, sets the
 glass tint amount to zero, and restores the regular glass filter values. The
-Control Center path installs a status-bar overlay presentation provider,
-redirects transition-significance and presentation-gesture checks, and enables
-zoom/alpha on the overlay background material view to restore the iOS 18-style
-background sink and button fade. The Notification Center path reads
+Control Center path enables zoom/alpha/clip on the overlay background material
+view. The earlier status-bar provider replacement and
+transition-significance/presentation-gesture swizzles were removed because they
+hung SpringBoard; the button fade is not restored in this build. The Notification Center path reads
 `CSLockScreenDomain` root settings directly
 instead of `SBCoverSheetPresentationManager sharedInstance`, avoiding the
 SpringBoard respring that occurred when writing the icon fly-in setting. No

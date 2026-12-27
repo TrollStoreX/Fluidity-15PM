@@ -3337,17 +3337,7 @@ static void RCDuoApplyControlCenterAnimations(
     uint64_t setjmpFn = (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, "setjmp");
     if (!setjmpFn) setjmpFn = (uint64_t)(uintptr_t)dlsym(
         RTLD_DEFAULT, "_setjmp");
-    uint64_t classGetClassMethodFn = (uint64_t)(uintptr_t)dlsym(
-        RTLD_DEFAULT, "class_getClassMethod");
-    uint64_t classGetInstanceMethodFn = (uint64_t)(uintptr_t)dlsym(
-        RTLD_DEFAULT, "class_getInstanceMethod");
-    uint64_t methodGetImplementationFn = (uint64_t)(uintptr_t)dlsym(
-        RTLD_DEFAULT, "method_getImplementation");
-    uint64_t methodSetImplementationFn = (uint64_t)(uintptr_t)dlsym(
-        RTLD_DEFAULT, "method_setImplementation");
-    if (!objcMsgSend || !mallocFn || !setjmpFn ||
-        !classGetClassMethodFn || !classGetInstanceMethodFn ||
-        !methodGetImplementationFn || !methodSetImplementationFn) {
+    if (!objcMsgSend || !mallocFn || !setjmpFn) {
         RCLog(logger, @"RC DUO CC_ANIM FAIL error=remote symbols unavailable");
         return;
     }
@@ -3597,80 +3587,19 @@ static void RCDuoApplyControlCenterAnimations(
         }
     }
 
-    uint64_t providerClass = statusBarClass ? statusBarClass :
-        (slideUpClass ? slideUpClass : baseProviderClass);
-    uint64_t isPanIMP = 0;
-    if (providerClass) {
-        uint64_t isPanSel = RCDuoSelector(
-            signer, "isPanDismissalAvailable");
-        if (isPanSel) {
-            uint64_t method = 0;
-            uint64_t args[2] = { providerClass, isPanSel };
-            if (RCDuoRemoteDispatch(
-                    signer, targetThread, targetOriginalOptions, exceptionPort,
-                    pending, pendingActive, classGetInstanceMethodFn, args, 2,
-                    NULL, 0, &method, logger, &ccError,
-                    @"cc-is-pan-method") && method) {
-                uint64_t margs[1] = { method };
-                RCDuoRemoteDispatch(
-                    signer, targetThread, targetOriginalOptions, exceptionPort,
-                    pending, pendingActive, methodGetImplementationFn, margs, 1,
-                    NULL, 0, &isPanIMP, logger, &ccError, @"cc-is-pan-imp");
-            }
-        }
-    }
-
-    BOOL hookTransition = NO, hookGesture = NO;
-    if (isPanIMP) {
-        if (transitionClass) {
-            uint64_t sel = RCDuoSelector(
-                signer, "isSignificantTransitionFrom:to:");
-            if (sel) {
-                uint64_t method = 0;
-                uint64_t args[2] = { transitionClass, sel };
-                if (RCDuoRemoteDispatch(
-                        signer, targetThread, targetOriginalOptions,
-                        exceptionPort, pending, pendingActive,
-                        classGetClassMethodFn, args, 2, NULL, 0, &method,
-                        logger, &ccError, @"cc-transition-method") && method) {
-                    uint64_t margs[2] = { method, isPanIMP };
-                    RCDuoRemoteDispatch(
-                        signer, targetThread, targetOriginalOptions,
-                        exceptionPort, pending, pendingActive,
-                        methodSetImplementationFn, margs, 2, NULL, 0, NULL,
-                        logger, &ccError, @"cc-transition-hook");
-                    hookTransition = YES;
-                }
-            }
-        }
-        if (defaultsClass) {
-            uint64_t sel = RCDuoSelector(
-                signer, "presentationGesture");
-            if (sel) {
-                uint64_t method = 0;
-                uint64_t args[2] = { defaultsClass, sel };
-                if (RCDuoRemoteDispatch(
-                        signer, targetThread, targetOriginalOptions,
-                        exceptionPort, pending, pendingActive,
-                        classGetInstanceMethodFn, args, 2, NULL, 0, &method,
-                        logger, &ccError, @"cc-gesture-method") && method) {
-                    uint64_t margs[2] = { method, isPanIMP };
-                    RCDuoRemoteDispatch(
-                        signer, targetThread, targetOriginalOptions,
-                        exceptionPort, pending, pendingActive,
-                        methodSetImplementationFn, margs, 2, NULL, 0, NULL,
-                        logger, &ccError, @"cc-gesture-hook");
-                    hookGesture = YES;
-                }
-            }
-        }
-    }
+    /*
+     * Do not install isPanDismissalAvailable's IMP on
+     * CCUIOverlayTransitionState. That IMP expects a presentation-provider
+     * self; using it for isSignificantTransitionFrom:to: or
+     * presentationGesture corrupts state and hangs SpringBoard. The local
+     * material-view setup above is intentionally left in place.
+     */
 
     RCLog(logger,
-        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d bg=0x%016llx material=0x%016llx zoom=%d alpha=%d clip=%d transition_hook=%d gesture_hook=%d",
+        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d bg=0x%016llx material=0x%016llx zoom=%d alpha=%d clip=%d",
         mainVC, currentProvider, providerReplaced ? 1 : 0,
         backgroundView, materialView, zoomSet ? 1 : 0, alphaSet ? 1 : 0,
-        clipSet ? 1 : 0, hookTransition ? 1 : 0, hookGesture ? 1 : 0);
+        clipSet ? 1 : 0);
 #undef RC_CC_MSG
 }
 
