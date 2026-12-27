@@ -100,7 +100,7 @@ jobs:
 
           - SpringBoard app open/close animation speed controls
           - App open/close wallpaper zoom toggle (1.20x legacy restore, 1.00x current default; dual icon/home zoom modifier override)
-          - Control Center background-sink and button-fade animation (experimental; status-bar provider, constant-return transition hook, primary batch routed to secondary batch)
+          - Control Center background-sink and button-fade animation (experimental; status-bar provider, provider view/metrics linked to the main controller; global transition/primary hooks disabled)
           - Removed the old MTMaterialView zoom/alpha setters that froze SpringBoard
           - Removed Liquid Glass and Notification Center controls from the app UI
           - Fixed app-open wallpaper zoom (dual modifier override) and expanded Liquid Glass cleanup to the full window layer tree

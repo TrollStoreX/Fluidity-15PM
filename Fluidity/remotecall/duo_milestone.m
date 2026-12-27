@@ -3656,9 +3656,12 @@ static void RCDuoApplyControlCenterAnimations(
     uint64_t activeProvider = providerReplaced ? newProvider : currentProvider;
     uint64_t providerView = 0;
     uint64_t providerMetrics = 0;
+    uint64_t providerViewBefore = 0;
+    uint64_t providerMetricsBefore = 0;
     if (activeProvider) {
         RC_CC_MSG(activeProvider, "valueForKey:", 1,
-            keys[3], 0, 0, 0, &providerView);
+            keys[3], 0, 0, 0, &providerViewBefore);
+        providerView = providerViewBefore;
         if (!providerView && mainVC) {
             RC_CC_MSG(activeProvider, "setValue:forKey:", 2,
                 mainVC, keys[3], 0, 0, NULL);
@@ -3666,13 +3669,8 @@ static void RCDuoApplyControlCenterAnimations(
                 keys[3], 0, 0, 0, &providerView);
         }
         RC_CC_MSG(activeProvider, "valueForKey:", 1,
-            keys[4], 0, 0, 0, &providerMetrics);
-        if (!providerMetrics && mainVC) {
-            RC_CC_MSG(activeProvider, "setValue:forKey:", 2,
-                mainVC, keys[4], 0, 0, NULL);
-            RC_CC_MSG(activeProvider, "valueForKey:", 1,
-                keys[4], 0, 0, 0, &providerMetrics);
-        }
+            keys[4], 0, 0, 0, &providerMetricsBefore);
+        providerMetrics = providerMetricsBefore;
     }
     uint64_t mainBackground = 0;
     if (mainVC) {
@@ -3689,18 +3687,21 @@ static void RCDuoApplyControlCenterAnimations(
      * already invokes both its primary and secondary batches. Global
      * transition/primary hooks duplicated those batches and disturbed the
      * status bar, so they are disabled. The provider's viewProvider and
-     * metricsProvider are linked so its existing secondary batch can drive
-     * the sink and alpha. 27.0.1 has no overlayBackgroundView property on the
-     * provider; that property belongs to the main view controller.
+     * metricsProvider are read so the log can show the current wiring.
+     * Only viewProvider is linked when missing; writing metricsProvider on
+     * the active status-bar provider made SpringBoard respring, so it is
+     * left to the system. 27.0.1 has no overlayBackgroundView property on
+     * the provider; that property belongs to the main view controller.
      */
 
     RCLog(logger,
-        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d new_provider=0x%016llx init=%d is_status=%d is_slide=%d transition_hook=%d primary_hook=%d provider_view=0x%016llx provider_metrics=0x%016llx main_bg=0x%016llx",
+        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d new_provider=0x%016llx init=%d is_status=%d is_slide=%d transition_hook=%d primary_hook=%d view_before=0x%016llx view_after=0x%016llx metrics_before=0x%016llx metrics_after=0x%016llx main_bg=0x%016llx",
         mainVC, currentProvider, providerReplaced ? 1 : 0,
         newProvider, newProviderInit ? 1 : 0,
         isStatusProvider ? 1 : 0, isSlideProvider ? 1 : 0,
         hookTransition ? 1 : 0, hookPrimary ? 1 : 0,
-        providerView, providerMetrics, mainBackground);
+        providerViewBefore, providerView,
+        providerMetricsBefore, providerMetrics, mainBackground);
 #undef RC_CC_MSG
 }
 
