@@ -7,6 +7,8 @@ exploit.
 > **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，仅保留动画速度与壁纸缩放两项功能。**
 > **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with only animation speed and wallpaper zoom.**
 >
+> **已添加 iPhone 16 Pro / 16 Pro Max（`iPhone17,1` / `iPhone17,2`）iOS 27.0.1（`24A446`）适配。**
+>
 > 未签名 IPA：[latest release](https://github.com/yc2334756386-tech/Fluidity-15PM/releases/latest/download/Fluidity-unsigned.ipa)
 
 ## Supported devices
