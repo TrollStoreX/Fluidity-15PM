@@ -9,7 +9,6 @@
 #import <mach/task_info.h>
 #import <mach-o/dyld.h>
 #import <objc/runtime.h>
-#import <UIKit/UIKit.h>
 #import <pthread.h>
 #import <stdarg.h>
 #import <stdio.h>
@@ -24,8 +23,6 @@ static const uint64_t kDuoVAMask = 0x3ffffffffffULL;
 static const uint64_t kDuoVASign = 0x20000000000ULL;
 static const uint64_t kDuoTagMask = 0x0f00000000000000ULL;
 static const uint64_t kDuoUserVAMask = 0x7fffffffffULL;
-
-static void (*RCDuoCCViewDidAppearOriginal)(id, SEL, BOOL);
 
 enum {
     RCASTGuard = 0x1000,
@@ -3328,37 +3325,6 @@ static BOOL RCDuoApplyCoverSheetGlassSettings(
     return YES;
 }
 
-/*
- * The status-bar provider already wires its view/metrics providers on this
- * target, and its native secondary batch does not produce a visible sink.
- * Animate the two views the main controller already exposes instead of
- * touching the provider or the global transition state.
- */
-static void RCDuoCCViewDidAppear(id self, SEL _cmd, BOOL animated) {
-    if (RCDuoCCViewDidAppearOriginal) {
-        RCDuoCCViewDidAppearOriginal(self, _cmd, animated);
-    }
-    UIView *background = [self valueForKey:@"overlayBackgroundView"];
-    UIView *modules = [self valueForKey:@"moduleContainerView"];
-    if (background) {
-        background.transform = CGAffineTransformIdentity;
-        [UIView animateWithDuration:0.45 delay:0
-            usingSpringWithDamping:0.86 initialSpringVelocity:0
-            options:UIViewAnimationOptionAllowUserInteraction
-            animations:^{
-                background.transform = CGAffineTransformMakeScale(0.92, 0.92);
-            } completion:nil];
-    }
-    if (modules) {
-        modules.alpha = 0.0;
-        [UIView animateWithDuration:0.30 delay:0
-            options:UIViewAnimationOptionAllowUserInteraction
-            animations:^{
-                modules.alpha = 1.0;
-            } completion:nil];
-    }
-}
-
 static void RCDuoApplyControlCenterAnimations(
     RCDuoPACSigner *signer, uint64_t targetThread,
     uint64_t targetOriginalOptions, mach_port_t exceptionPort,
@@ -3686,74 +3652,6 @@ static void RCDuoApplyControlCenterAnimations(
             }
         }
     }
-    BOOL hookAppear = NO;
-    if (ccuiClass) {
-        uint64_t appearSel = RCDuoSelector(signer, "viewDidAppear:");
-        uint64_t viewControllerClass = RCDuoClass(
-            signer, "UIViewController");
-        uint64_t appearMethod = 0;
-        uint64_t appearArgs[2] = { ccuiClass, appearSel };
-        if (appearSel && RCDuoRemoteDispatch(
-                signer, targetThread, targetOriginalOptions,
-                exceptionPort, pending, pendingActive,
-                classGetInstanceMethodFn, appearArgs, 2, NULL, 0,
-                &appearMethod, logger, &ccError,
-                @"cc-appear-method") && appearMethod) {
-            uint64_t originalIMP = 0;
-            uint64_t impArgs[1] = { appearMethod };
-            BOOL haveIMP = RCDuoRemoteDispatch(
-                signer, targetThread, targetOriginalOptions,
-                exceptionPort, pending, pendingActive,
-                methodGetImplementationFn, impArgs, 1, NULL, 0,
-                &originalIMP, logger, &ccError,
-                @"cc-appear-imp") && originalIMP;
-            BOOL inherited = NO;
-            if (haveIMP && viewControllerClass) {
-                uint64_t baseMethod = 0;
-                uint64_t baseArgs[2] = {
-                    viewControllerClass, appearSel
-                };
-                if (RCDuoRemoteDispatch(
-                        signer, targetThread, targetOriginalOptions,
-                        exceptionPort, pending, pendingActive,
-                        classGetInstanceMethodFn, baseArgs, 2, NULL, 0,
-                        &baseMethod, logger, &ccError,
-                        @"cc-appear-base-method") && baseMethod) {
-                    uint64_t baseIMP = 0;
-                    uint64_t baseIMPArgs[1] = { baseMethod };
-                    if (RCDuoRemoteDispatch(
-                            signer, targetThread, targetOriginalOptions,
-                            exceptionPort, pending, pendingActive,
-                            methodGetImplementationFn, baseIMPArgs, 1,
-                            NULL, 0, &baseIMP, logger, &ccError,
-                            @"cc-appear-base-imp") && baseIMP == originalIMP) {
-                        inherited = YES;
-                    }
-                }
-            }
-            if (haveIMP && !inherited) {
-                if (originalIMP ==
-                    (uint64_t)(uintptr_t)RCDuoCCViewDidAppear) {
-                    hookAppear = YES;
-                } else {
-                    RCDuoCCViewDidAppearOriginal =
-                        (void (*)(id, SEL, BOOL))(uintptr_t)originalIMP;
-                    uint64_t hookArgs[2] = {
-                        appearMethod,
-                        (uint64_t)(uintptr_t)RCDuoCCViewDidAppear
-                    };
-                    if (RCDuoRemoteDispatch(
-                            signer, targetThread, targetOriginalOptions,
-                            exceptionPort, pending, pendingActive,
-                            methodSetImplementationFn, hookArgs, 2,
-                            NULL, 0, NULL, logger, &ccError,
-                            @"cc-appear-hook")) {
-                        hookAppear = YES;
-                    }
-                }
-            }
-        }
-    }
 
     uint64_t activeProvider = providerReplaced ? newProvider : currentProvider;
     uint64_t providerView = 0;
@@ -3797,11 +3695,11 @@ static void RCDuoApplyControlCenterAnimations(
      */
 
     RCLog(logger,
-        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d new_provider=0x%016llx init=%d is_status=%d is_slide=%d transition_hook=%d primary_hook=%d appear_hook=%d view_before=0x%016llx view_after=0x%016llx metrics_before=0x%016llx metrics_after=0x%016llx main_bg=0x%016llx",
+        @"RC DUO CC_ANIM PASS main=0x%016llx provider=0x%016llx replaced=%d new_provider=0x%016llx init=%d is_status=%d is_slide=%d transition_hook=%d primary_hook=%d view_before=0x%016llx view_after=0x%016llx metrics_before=0x%016llx metrics_after=0x%016llx main_bg=0x%016llx",
         mainVC, currentProvider, providerReplaced ? 1 : 0,
         newProvider, newProviderInit ? 1 : 0,
         isStatusProvider ? 1 : 0, isSlideProvider ? 1 : 0,
-        hookTransition ? 1 : 0, hookPrimary ? 1 : 0, hookAppear ? 1 : 0,
+        hookTransition ? 1 : 0, hookPrimary ? 1 : 0,
         providerViewBefore, providerView,
         providerMetricsBefore, providerMetrics, mainBackground);
 #undef RC_CC_MSG
