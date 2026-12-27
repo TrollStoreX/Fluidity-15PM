@@ -76,7 +76,7 @@ static BOOL RunAnimationSpeed(BOOL enabled, double openSpeed,
     return passed;
 }
 
-static BOOL RunWallpaperZoom(BOOL enabled, BOOL ios18AppAnimation,
+static BOOL RunWallpaperZoom(BOOL enabled,
                              void (^report)(FluidityPhase))
 {
     RCDuoWorkerIOPrepareLocalToken();
@@ -89,7 +89,7 @@ static BOOL RunWallpaperZoom(BOOL enabled, BOOL ios18AppAnimation,
     BOOL connected = RCDuoWorkerIOConnect(&io, NULL, &error);
     BOOL attached = connected && krw_duo_attach_worker_io(&io, &error);
     BOOL passed = attached && krw_duo_apply_wallpaper_zoom(
-        enabled, ios18AppAnimation,
+        enabled,
         ^(NSInteger stage) {
             ReportRemoteCallStage(report, stage);
         }, ^(NSString *line) {
@@ -104,43 +104,6 @@ static BOOL RunWallpaperZoom(BOOL enabled, BOOL ios18AppAnimation,
     if (!passed) {
         FluidityLog([NSString stringWithFormat:
             @"wallpaper zoom failed: %@",
-            error.localizedDescription ?: @"unknown error"]);
-    }
-    return passed;
-}
-
-static BOOL RunGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
-                            BOOL disableNotificationIconFlyIn,
-                            BOOL fullBloodedGlass,
-                            BOOL enableControlCenterAnimations,
-                            void (^report)(FluidityPhase))
-{
-    RCDuoWorkerIOPrepareLocalToken();
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        RCDuoWorkerIOServer();
-    });
-
-    RCDuoWorkerIO io = {.fd = -1};
-    NSError *error = nil;
-    BOOL connected = RCDuoWorkerIOConnect(&io, NULL, &error);
-    BOOL attached = connected && krw_duo_attach_worker_io(&io, &error);
-    BOOL passed = attached && krw_duo_apply_glass_cleanup(
-        removeRingShadow, removeHighlights, disableNotificationIconFlyIn,
-        fullBloodedGlass, enableControlCenterAnimations,
-        ^(NSInteger stage) {
-            ReportRemoteCallStage(report, stage);
-        }, ^(NSString *line) {
-            FluidityLog(line);
-        }, &error);
-
-    if (attached) krw_duo_detach_worker_io();
-    if (io.fd >= 0 && !krw_duo_worker_io_quarantined()) {
-        RCDuoWorkerIOQuiesce(&io, NULL);
-        RCDuoWorkerIOClose(&io);
-    }
-    if (!passed) {
-        FluidityLog([NSString stringWithFormat:
-            @"glass cleanup failed: %@",
             error.localizedDescription ?: @"unknown error"]);
     }
     return passed;
@@ -187,7 +150,7 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
     });
 }
 
-void FluidityApplyWallpaperZoom(BOOL enabled, BOOL ios18AppAnimation,
+void FluidityApplyWallpaperZoom(BOOL enabled,
                                 void (^phase)(FluidityPhase))
 {
     void (^report)(FluidityPhase) = [phase copy];
@@ -199,8 +162,7 @@ void FluidityApplyWallpaperZoom(BOOL enabled, BOOL ios18AppAnimation,
         }
 
         FluidityLog([NSString stringWithFormat:
-            @"requested wallpaper zoom enabled=%d ios18_animation=%d",
-            enabled ? 1 : 0, ios18AppAnimation ? 1 : 0]);
+            @"requested wallpaper zoom enabled=%d", enabled ? 1 : 0]);
         report(FluidityPhaseKASLR);
         int status = krw_init(^(NSString *line) {
             FluidityLog(line);
@@ -221,55 +183,7 @@ void FluidityApplyWallpaperZoom(BOOL enabled, BOOL ios18AppAnimation,
             @"krw ready slide=%#llx base=%#llx",
             info.kernelSlide, info.kernelBase]);
 
-        BOOL passed = RunWallpaperZoom(enabled, ios18AppAnimation, report);
-        report(passed ? FluidityPhaseDone : FluidityPhaseFailed);
-    });
-}
-
-void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
-                               BOOL disableNotificationIconFlyIn,
-                               BOOL fullBloodedGlass,
-                               BOOL enableControlCenterAnimations,
-                               void (^phase)(FluidityPhase))
-{
-    void (^report)(FluidityPhase) = [phase copy];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        if (!FluidityIsSupportedDevice()) {
-            FluidityLog(@"unsupported device or build");
-            report(FluidityPhaseFailed);
-            return;
-        }
-
-        FluidityLog([NSString stringWithFormat:
-            @"requested glass settings ring=%d highlights=%d icon_flyin_disabled=%d full_glass=%d cc_animations=%d",
-            removeRingShadow ? 1 : 0, removeHighlights ? 1 : 0,
-            disableNotificationIconFlyIn ? 1 : 0,
-            fullBloodedGlass ? 1 : 0,
-            enableControlCenterAnimations ? 1 : 0]);
-        report(FluidityPhaseKASLR);
-        int status = krw_init(^(NSString *line) {
-            FluidityLog(line);
-            if ([line containsString:@"KASLR RESOLVED"] ||
-                [line containsString:@"KASLR CACHE HIT"]) {
-                report(FluidityPhaseExploit);
-            }
-        });
-        if (status != KRWStatusOK) {
-            FluidityLog([NSString stringWithFormat:@"krw_init failed: %@",
-                krw_last_error()]);
-            report(FluidityPhaseFailed);
-            return;
-        }
-
-        KRWInfo info = krw_info();
-        FluidityLog([NSString stringWithFormat:
-            @"krw ready slide=%#llx base=%#llx",
-            info.kernelSlide, info.kernelBase]);
-
-        BOOL passed = RunGlassCleanup(removeRingShadow, removeHighlights,
-                                      disableNotificationIconFlyIn,
-                                      fullBloodedGlass,
-                                      enableControlCenterAnimations, report);
+        BOOL passed = RunWallpaperZoom(enabled, report);
         report(passed ? FluidityPhaseDone : FluidityPhaseFailed);
     });
 }

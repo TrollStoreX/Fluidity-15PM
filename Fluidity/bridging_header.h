@@ -25,19 +25,8 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
                                  double closeSpeed, BOOL syncHome,
                                  void (^phase)(FluidityPhase phase));
 
-/// Runs KASLR and then restores or disables SpringBoard's wallpaper zoom and
-/// optionally the iOS 18 open/close app animation through RemoteCall. Executes
-/// on a background queue; the block is called on that queue and must hop to the
-/// main queue itself.
-void FluidityApplyWallpaperZoom(BOOL enabled, BOOL ios18AppAnimation,
+/// Runs KASLR and then restores or disables SpringBoard's wallpaper zoom
+/// through RemoteCall. Executes on a background queue; the block is called on
+/// that queue and must hop to the main queue itself.
+void FluidityApplyWallpaperZoom(BOOL enabled,
                                 void (^phase)(FluidityPhase phase));
-
-/// Runs KASLR and then adjusts SpringBoard's Liquid Glass layers and
-/// notification-center cover-sheet settings through RemoteCall. Executes on a
-/// background queue; the block is called on that queue and must hop to the
-/// main queue itself.
-void FluidityApplyGlassCleanup(BOOL removeRingShadow, BOOL removeHighlights,
-                               BOOL disableNotificationIconFlyIn,
-                               BOOL fullBloodedGlass,
-                               BOOL enableControlCenterAnimations,
-                               void (^phase)(FluidityPhase phase));

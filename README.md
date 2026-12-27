@@ -1,18 +1,18 @@
 # Fluidity
 
 Fluidity is a focused iOS app for tuning SpringBoard's app open/close animation
-speed, transition wallpaper zoom, and the experimental Control Center
-background-sink/button-fade animation live. It uses the Terminus kernel exploit.
+speed and the transition wallpaper zoom live. It uses the Terminus kernel
+exploit.
 
-> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，并加入 iOS 18 打开/关闭 App 动画、应用切换壁纸缩放与控制中心背景下沉/按钮渐变动画（实验性）。**
-> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with live app-transition wallpaper zoom and an experimental Control Center background-sink/button-fade animation.**
+> **已添加对 iPhone 15 Pro Max（15pm，`iPhone16,2`）iOS 27.0.1（`24A446`）系统的适配，仅保留动画速度与壁纸缩放两项功能。**
+> **iPhone 15 Pro Max (15pm, `iPhone16,2`) / iOS 27.0.1 (`24A446`) support added, with only animation speed and wallpaper zoom.**
 >
 > 未签名 IPA：[latest release](https://github.com/yc2334756386-tech/Fluidity-15PM/releases/latest/download/Fluidity-unsigned.ipa)
 
 ## Supported devices
 
-Animation speed, wallpaper zoom, and Control Center animation controls are
-available only on the exact device/build pairs with a verified offset table:
+Animation speed and wallpaper zoom are available only on the exact
+device/build pairs with a verified offset table:
 
 | Device | iOS version | Build |
 | --- | --- | --- |
@@ -29,17 +29,11 @@ resolved from the live kernel at runtime.
 1. Build and install `Fluidity.xcodeproj`, or install the latest unsigned IPA
    from the download link above.
 2. Choose the open and close animation speeds (`1.00x` is stock; lower values
-   are slower and smoother, higher values are faster) and tap **应用动画速度**.
-3. In **打开/关闭 App 动画**, toggle **启用 iOS 18 打开/关闭 App 动画**
-   and/or **打开/关闭应用时启用壁纸缩放**, then tap **应用 App 动画**.
-   The first control disables the Genie transition and restores the iOS 18
-   full-screen zoom path; the second restores the legacy `1.20x` transition
-   zoom (disabled uses the current `1.00x` default). Both switches are
-   independent and apply live.
-4. Enable **开启控制中心背景下沉与按钮渐变动画** and tap
-   **应用控制中心动画**. The Liquid Glass and Notification Center controls were
-   removed from the app UI.
-5. A log is written to `Documents/Fluidity.log` and can be viewed from the
+   are slower and smoother, higher values are faster) and tap **应用到 SpringBoard**.
+3. Toggle **打开/关闭应用时启用壁纸缩放** and tap **应用壁纸缩放** to restore
+   or disable the legacy `1.20x` transition zoom (disabled uses the current
+   `1.00x` default).
+4. A log is written to `Documents/Fluidity.log` and can be viewed from the
    status section in the app.
 
 Fluidity resolves KASLR, initializes the kernel read/write primitive, connects
@@ -49,23 +43,11 @@ wallpaper zoom control edits the live `SBFluidSwitcherAnimationSettings`
 `wallpaperScaleInApplication` value and installs the full-screen app-floor
 implementation on `SBFullScreenToHomeIconZoomSwitcherModifier` and
 `SBHomeScreenZoomSwitcherModifier`, so both opening and closing icon zoom
-transitions use it. The Control Center path swaps in the status-bar overlay
-presentation provider when needed and links its `viewProvider` and
-`metricsProvider` to the main controller so the provider's existing secondary
-animation batch can emit the background weighting and module alpha animations.
-The global transition-significance and primary-batch hooks are disabled
-because they disturbed the status bar. The 26.1 overlay background view drives
-its sink through `presentationProgress`; the old `MTMaterialView` zoom/alpha
-setters were removed because they froze SpringBoard.
-The Liquid Glass cleanup and Notification Center icon-fly-in backend remains in
-the RemoteCall code, but those controls were removed from the app UI. No
-respring is required.
+transitions use it. No respring is required.
 
-Settings are applied live for the current SpringBoard session. Glass layers may
-be rebuilt by SpringBoard, so re-apply after UI changes. The full-glass preset
-changes the system glass appearance and tint; turning it off does not restore
-the previous system values. If an apply fails, reboot before retrying. The app
-interface is localized to Simplified Chinese.
+Settings are applied live for the current SpringBoard session. If an apply
+fails, reboot before retrying. The app interface is localized to Simplified
+Chinese.
 
 ## Known limitations on iOS 27
 
@@ -77,6 +59,7 @@ code into replayd:
   for system recordings (sessionType 5), so a settings-only cap has no effect.
 - **iOS 18-style pull-down UI (Control Center and Notification Center):** the
   old UI classes are gone and ControlCenterUI has no style switch.
+
 ## Building
 
 - Open `Fluidity.xcodeproj` in Xcode and set your development team.
@@ -95,7 +78,7 @@ resolves to the latest `Fluidity-unsigned.ipa`.
 
 - `Fluidity/FluidityApp.swift`, `ContentView.swift` — SwiftUI interface
 - `Fluidity/FluidityRun.m`, `bridging_header.h` — apply pipeline and UI phases
-- `Fluidity/remotecall/duo_milestone.{h,m}` — RemoteCall core, animation speed, wallpaper zoom, Control Center animation, and retained Liquid Glass/Notification Center backend
+- `Fluidity/remotecall/duo_milestone.{h,m}` — RemoteCall core, animation speed, and wallpaper zoom
 - `Fluidity/remotecall/duo_worker_io.{h,m}` — authenticated worker I/O
 - `Fluidity/remotecall/offsets_24a94425.h` — exact x1 target layouts
 - `sources/krw`, `sources/kaslr` — Terminus kernel read/write and KASLR recovery
